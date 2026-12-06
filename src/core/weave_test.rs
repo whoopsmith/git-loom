@@ -52,6 +52,8 @@ fn serialize_single_branch_section() {
             commits: vec![make_commit(OID_A1, "A1"), make_commit(OID_A2, "A2")],
             label: "feature-a".to_string(),
             branch_names: vec!["feature-a".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
         }],
         integration_line: vec![
             IntegrationEntry::Pick(make_commit(OID_INT, "Int")),
@@ -61,6 +63,7 @@ fn serialize_single_branch_section() {
             },
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     let todo = graph.to_todo();
@@ -90,12 +93,16 @@ fn serialize_two_branch_sections() {
                 commits: vec![make_commit(OID_A1, "A1")],
                 label: "feature-a".to_string(),
                 branch_names: vec!["feature-a".to_string()],
+                pinned_tip: None,
+                parked: Vec::new(),
             },
             BranchSection {
                 reset_target: ONTO_LABEL.to_string(),
                 commits: vec![make_commit(OID_B1, "B1")],
                 label: "feature-b".to_string(),
                 branch_names: vec!["feature-b".to_string()],
+                pinned_tip: None,
+                parked: Vec::new(),
             },
         ],
         integration_line: vec![
@@ -110,6 +117,7 @@ fn serialize_two_branch_sections() {
             },
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     let todo = graph.to_todo();
@@ -129,12 +137,15 @@ fn serialize_new_merge_without_oid() {
             commits: vec![make_commit(OID_A1, "A1")],
             label: "feature-a".to_string(),
             branch_names: vec!["feature-a".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
         }],
         integration_line: vec![IntegrationEntry::Merge {
             original_oid: None,
             label: "feature-a".to_string(),
         }],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     let todo = graph.to_todo();
@@ -151,12 +162,15 @@ fn serialize_colocated_branches() {
             commits: vec![make_commit(OID_A1, "A1")],
             label: "feature-a".to_string(),
             branch_names: vec!["feature-a".to_string(), "feature-b".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
         }],
         integration_line: vec![IntegrationEntry::Merge {
             original_oid: Some(oid(OID_MERGE1)),
             label: "feature-a".to_string(),
         }],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     let todo = graph.to_todo();
@@ -176,6 +190,7 @@ fn serialize_update_refs_on_integration_line() {
             vec!["non-woven"],
         ))],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     let todo = graph.to_todo();
@@ -191,6 +206,7 @@ fn serialize_empty_graph() {
         branch_sections: vec![],
         integration_line: vec![],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     let todo = graph.to_todo();
@@ -209,12 +225,15 @@ fn drop_commit_from_branch_section() {
             commits: vec![make_commit(OID_A1, "A1"), make_commit(OID_A2, "A2")],
             label: "feature-a".to_string(),
             branch_names: vec!["feature-a".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
         }],
         integration_line: vec![IntegrationEntry::Merge {
             original_oid: Some(oid(OID_MERGE1)),
             label: "feature-a".to_string(),
         }],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     assert!(graph.drop_commit(oid(OID_A1), EmptiedRefs::Park).is_some());
@@ -234,6 +253,8 @@ fn drop_last_commit_removes_section_and_merge() {
             commits: vec![make_commit(OID_A1, "A1")],
             label: "feature-a".to_string(),
             branch_names: vec!["feature-a".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
         }],
         integration_line: vec![
             IntegrationEntry::Pick(make_commit(OID_INT, "Int")),
@@ -243,6 +264,7 @@ fn drop_last_commit_removes_section_and_merge() {
             },
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     assert_eq!(
@@ -270,12 +292,15 @@ fn drop_last_commit_detached_leaves_section_refs_out() {
             commits: vec![make_commit(OID_A1, "A1")],
             label: "feature-a".to_string(),
             branch_names: vec!["feature-a".to_string(), "twin".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
         }],
         integration_line: vec![IntegrationEntry::Merge {
             original_oid: Some(oid(OID_MERGE1)),
             label: "feature-a".to_string(),
         }],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     assert_eq!(
@@ -298,12 +323,16 @@ fn drop_last_commit_of_stacked_section_parks_at_parent_tip() {
                 commits: vec![make_commit(OID_A1, "A1")],
                 label: "feature-a".to_string(),
                 branch_names: vec!["feature-a".to_string()],
+                pinned_tip: None,
+                parked: Vec::new(),
             },
             BranchSection {
                 reset_target: "feature-a".to_string(),
                 commits: vec![make_commit(OID_B1, "B1")],
                 label: "feature-b".to_string(),
                 branch_names: vec!["feature-b".to_string()],
+                pinned_tip: None,
+                parked: Vec::new(),
             },
         ],
         integration_line: vec![IntegrationEntry::Merge {
@@ -311,6 +340,7 @@ fn drop_last_commit_of_stacked_section_parks_at_parent_tip() {
             label: "feature-b".to_string(),
         }],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     assert_eq!(
@@ -337,6 +367,7 @@ fn drop_commit_from_integration_line() {
             IntegrationEntry::Pick(make_commit(OID_C2, "C2")),
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     assert!(graph.drop_commit(oid(OID_C1), EmptiedRefs::Park).is_some());
@@ -354,9 +385,12 @@ fn drop_unknown_commit_or_branch_is_refused() {
             commits: vec![make_commit(OID_A1, "A1")],
             label: "feature-a".to_string(),
             branch_names: vec!["feature-a".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
         }],
         integration_line: vec![IntegrationEntry::Pick(make_commit(OID_C1, "C1"))],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     assert!(graph.drop_commit(oid("dead"), EmptiedRefs::Park).is_none());
@@ -382,6 +416,8 @@ fn branch_drop_size_excludes_commits_the_integration_line_keeps() {
             ],
             label: "feature-a".to_string(),
             branch_names: vec!["feature-a".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
         }],
         integration_line: vec![
             IntegrationEntry::Pick(make_commit(OID_INT, "Int")),
@@ -391,6 +427,7 @@ fn branch_drop_size_excludes_commits_the_integration_line_keeps() {
             },
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     assert_eq!(graph.branch_drop_size("feature-a"), Some(2));
@@ -407,12 +444,16 @@ fn drop_branch_removes_section_and_merge() {
                 commits: vec![make_commit(OID_A1, "A1")],
                 label: "feature-a".to_string(),
                 branch_names: vec!["feature-a".to_string()],
+                pinned_tip: None,
+                parked: Vec::new(),
             },
             BranchSection {
                 reset_target: ONTO_LABEL.to_string(),
                 commits: vec![make_commit(OID_B1, "B1")],
                 label: "feature-b".to_string(),
                 branch_names: vec!["feature-b".to_string()],
+                pinned_tip: None,
+                parked: Vec::new(),
             },
         ],
         integration_line: vec![
@@ -426,6 +467,7 @@ fn drop_branch_removes_section_and_merge() {
             },
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     assert_eq!(graph.branch_drop_size("feature-a"), Some(1));
@@ -448,6 +490,8 @@ fn move_commit_to_branch() {
             commits: vec![make_commit(OID_A1, "A1")],
             label: "feature-a".to_string(),
             branch_names: vec!["feature-a".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
         }],
         integration_line: vec![
             IntegrationEntry::Pick(make_commit(OID_C1, "C1")),
@@ -457,6 +501,7 @@ fn move_commit_to_branch() {
             },
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     graph.move_commit(oid(OID_C1), "feature-a").unwrap();
@@ -483,12 +528,16 @@ fn move_commit_leaves_inner_refs_behind() {
                 ],
                 label: "feature-a".to_string(),
                 branch_names: vec!["feature-a".to_string()],
+                pinned_tip: None,
+                parked: Vec::new(),
             },
             BranchSection {
                 reset_target: ONTO_LABEL.to_string(),
                 commits: vec![make_commit(OID_B1, "B1")],
                 label: "feature-b".to_string(),
                 branch_names: vec!["feature-b".to_string()],
+                pinned_tip: None,
+                parked: Vec::new(),
             },
         ],
         integration_line: vec![
@@ -502,6 +551,7 @@ fn move_commit_leaves_inner_refs_behind() {
             },
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     let parked = graph.move_commit(oid(OID_A1), "feature-b").unwrap();
@@ -543,12 +593,15 @@ fn move_commit_already_the_inner_tip_is_a_no_op() {
             ],
             label: "outer".to_string(),
             branch_names: vec!["outer".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
         }],
         integration_line: vec![IntegrationEntry::Merge {
             original_oid: Some(oid(OID_MERGE1)),
             label: "outer".to_string(),
         }],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     let before = graph.to_todo();
@@ -571,6 +624,8 @@ fn move_commits_to_inner_branch_keeps_their_order() {
             ],
             label: "outer".to_string(),
             branch_names: vec!["outer".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
         }],
         integration_line: vec![
             IntegrationEntry::Pick(make_commit(OID_C1, "C1")),
@@ -581,6 +636,7 @@ fn move_commits_to_inner_branch_keeps_their_order() {
             },
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     for hex in [OID_C1, OID_C2] {
@@ -613,12 +669,16 @@ fn move_commit_to_inner_branch_inserts_after_its_tip() {
                 ],
                 label: "outer".to_string(),
                 branch_names: vec!["outer".to_string()],
+                pinned_tip: None,
+                parked: Vec::new(),
             },
             BranchSection {
                 reset_target: ONTO_LABEL.to_string(),
                 commits: vec![make_commit(OID_B1, "B1")],
                 label: "other".to_string(),
                 branch_names: vec!["other".to_string()],
+                pinned_tip: None,
+                parked: Vec::new(),
             },
         ],
         integration_line: vec![
@@ -632,6 +692,7 @@ fn move_commit_to_inner_branch_inserts_after_its_tip() {
             },
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     let parked = graph.move_commit(oid(OID_B1), "inner").unwrap();
@@ -667,12 +728,15 @@ fn move_commit_to_inner_branch_from_the_same_section() {
             ],
             label: "outer".to_string(),
             branch_names: vec!["outer".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
         }],
         integration_line: vec![IntegrationEntry::Merge {
             original_oid: Some(oid(OID_MERGE1)),
             label: "outer".to_string(),
         }],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     let parked = graph.move_commit(oid(OID_B1), "inner").unwrap();
@@ -703,12 +767,16 @@ fn move_commit_to_colocated_branch_splits_section() {
                 commits: vec![make_commit(OID_A1, "A1")],
                 label: "feature-a".to_string(),
                 branch_names: vec!["feature-a".to_string(), "feature-b".to_string()],
+                pinned_tip: None,
+                parked: Vec::new(),
             },
             BranchSection {
                 reset_target: ONTO_LABEL.to_string(),
                 commits: vec![make_commit(OID_B1, "B1"), make_commit(OID_C1, "C1")],
                 label: "feature-c".to_string(),
                 branch_names: vec!["feature-c".to_string()],
+                pinned_tip: None,
+                parked: Vec::new(),
             },
         ],
         integration_line: vec![
@@ -722,6 +790,7 @@ fn move_commit_to_colocated_branch_splits_section() {
             },
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     graph.move_commit(oid(OID_C1), "feature-b").unwrap();
@@ -740,7 +809,10 @@ fn move_commit_to_colocated_branch_splits_section() {
 
     // feature-b is stacked on feature-a with the moved commit
     assert_eq!(graph.branch_sections[1].label, "feature-b");
-    assert_eq!(graph.branch_sections[1].reset_target, "feature-a");
+    assert_eq!(
+        graph.branch_sections[1].reset_target,
+        "feature-a".to_string()
+    );
     assert_eq!(graph.branch_sections[1].commits.len(), 1);
     assert_eq!(graph.branch_sections[1].commits[0].message, "C1");
     assert_eq!(
@@ -779,6 +851,8 @@ fn move_commit_to_colocated_branch_when_target_is_label() {
             commits: vec![make_commit(OID_A1, "A1")],
             label: "feature-a".to_string(),
             branch_names: vec!["feature-a".to_string(), "feature-b".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
         }],
         integration_line: vec![
             IntegrationEntry::Pick(make_commit(OID_C1, "C1")),
@@ -788,6 +862,7 @@ fn move_commit_to_colocated_branch_when_target_is_label() {
             },
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     graph.move_commit(oid(OID_C1), "feature-a").unwrap();
@@ -803,7 +878,10 @@ fn move_commit_to_colocated_branch_when_target_is_label() {
 
     // Stacked section for feature-a
     assert_eq!(graph.branch_sections[1].label, "feature-a");
-    assert_eq!(graph.branch_sections[1].reset_target, "feature-b");
+    assert_eq!(
+        graph.branch_sections[1].reset_target,
+        "feature-b".to_string()
+    );
     assert_eq!(graph.branch_sections[1].commits.len(), 1);
     assert_eq!(graph.branch_sections[1].commits[0].message, "C1");
 
@@ -830,6 +908,7 @@ fn fixup_commit_moves_and_changes_command() {
             IntegrationEntry::Pick(make_commit(OID_FIX, "Fixup for C1")),
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     graph.fixup_commit(oid(OID_FIX), oid(OID_C1)).unwrap();
@@ -856,6 +935,7 @@ fn move_commit_to_missing_section_errors() {
         branch_sections: vec![],
         integration_line: vec![IntegrationEntry::Pick(make_commit(OID_C1, "C1"))],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     let result = graph.move_commit(oid(OID_C1), "nonexistent-branch");
@@ -879,6 +959,7 @@ fn fixup_commit_to_missing_target_errors() {
             IntegrationEntry::Pick(make_commit(OID_FIX, "Fixup")),
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     let result = graph.fixup_commit(oid(OID_FIX), oid(OID_C2));
@@ -903,6 +984,7 @@ fn edit_commit_changes_command() {
         branch_sections: vec![],
         integration_line: vec![IntegrationEntry::Pick(make_commit(OID_C1, "C1"))],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     assert!(graph.edit_commit(oid(OID_C1)));
@@ -924,6 +1006,7 @@ fn add_branch_section_and_merge() {
         branch_sections: vec![],
         integration_line: vec![IntegrationEntry::Pick(make_commit(OID_C1, "C1"))],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     graph.add_branch_section(
@@ -1086,6 +1169,8 @@ fn drop_commit_transfers_update_refs_to_adjacent() {
             reset_target: ONTO_LABEL.to_string(),
             label: "feature-a".to_string(),
             branch_names: vec!["feature-a".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
             commits: vec![
                 make_commit("111", "C1"),
                 make_commit_with_refs("222", "C2", vec!["non-woven-branch"]),
@@ -1097,6 +1182,7 @@ fn drop_commit_transfers_update_refs_to_adjacent() {
             original_oid: None,
         }],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     assert!(graph.drop_commit(oid("222"), EmptiedRefs::Park).is_some());
@@ -1119,6 +1205,8 @@ fn drop_commit_drops_update_refs_when_first() {
             reset_target: ONTO_LABEL.to_string(),
             label: "feature-a".to_string(),
             branch_names: vec!["feature-a".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
             commits: vec![
                 make_commit_with_refs("111", "C1", vec!["non-woven-branch"]),
                 make_commit("222", "C2"),
@@ -1129,6 +1217,7 @@ fn drop_commit_drops_update_refs_when_first() {
             original_oid: None,
         }],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     assert_eq!(
@@ -1154,6 +1243,8 @@ fn drop_commit_detaches_update_refs_when_first() {
             reset_target: ONTO_LABEL.to_string(),
             label: "feature-a".to_string(),
             branch_names: vec!["feature-a".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
             commits: vec![
                 make_commit_with_refs("111", "C1", vec!["non-woven-branch"]),
                 make_commit("222", "C2"),
@@ -1164,6 +1255,7 @@ fn drop_commit_detaches_update_refs_when_first() {
             original_oid: None,
         }],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     assert_eq!(
@@ -1185,12 +1277,16 @@ fn drop_commit_parks_inner_ref_at_parent_tip() {
                 reset_target: ONTO_LABEL.to_string(),
                 label: "parent".to_string(),
                 branch_names: vec!["parent".to_string()],
+                pinned_tip: None,
+                parked: Vec::new(),
                 commits: vec![make_commit("111", "P1")],
             },
             BranchSection {
                 reset_target: "parent".to_string(),
                 label: "child".to_string(),
                 branch_names: vec!["child".to_string()],
+                pinned_tip: None,
+                parked: Vec::new(),
                 commits: vec![
                     make_commit_with_refs("222", "C1", vec!["inner"]),
                     make_commit("333", "C2"),
@@ -1202,6 +1298,7 @@ fn drop_commit_parks_inner_ref_at_parent_tip() {
             original_oid: None,
         }],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     assert_eq!(
@@ -1227,6 +1324,7 @@ fn drop_commit_on_integration_line_transfers_update_refs() {
             IntegrationEntry::Pick(make_commit("333", "C3")),
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     assert_eq!(
@@ -1261,6 +1359,7 @@ fn drop_commit_on_integration_line_drops_update_refs_when_first() {
             IntegrationEntry::Pick(make_commit("222", "C2")),
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     assert_eq!(
@@ -1286,6 +1385,8 @@ fn drop_branch_preserves_colocated_update_refs_at_boundary() {
             reset_target: ONTO_LABEL.to_string(),
             label: "feat3".to_string(),
             branch_names: vec!["feat3".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
             commits: vec![
                 make_commit_with_refs("111", "C1", vec!["feat1", "feat2"]),
                 make_commit("222", "C2"),
@@ -1296,6 +1397,7 @@ fn drop_branch_preserves_colocated_update_refs_at_boundary() {
             original_oid: None,
         }],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     // Only C2 goes: C1 carries the inner refs and stays.
@@ -1327,6 +1429,7 @@ fn weave_branch_moves_picks_into_section() {
             IntegrationEntry::Pick(make_commit("333", "C3")),
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     graph.weave_branch("feature-x");
@@ -1380,12 +1483,16 @@ fn weave_branch_merges_above_the_last_merge() {
             IntegrationEntry::Pick(make_commit("333", "C3")),
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     graph.weave_branch("feature-x");
 
     assert_eq!(line_labels(&graph), ["merge ra", "merge feature-x", "C3"]);
-    assert_eq!(graph.branch_sections[0].reset_target, ONTO_LABEL);
+    assert_eq!(
+        graph.branch_sections[0].reset_target,
+        ONTO_LABEL.to_string()
+    );
 }
 
 /// C2 was built on C1, so hoisting the merge above `ra` would replay C2 on a
@@ -1410,6 +1517,7 @@ fn weave_branch_merge_stays_below_loose_picks_built_on_it() {
             IntegrationEntry::Pick(make_commit("333", "C3")),
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     graph.weave_branch("feature-x");
@@ -1432,6 +1540,7 @@ fn swap_commits_on_integration_line() {
             IntegrationEntry::Pick(make_commit(OID_C2, "C2")),
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     graph.swap_commits(oid(OID_C1), oid(OID_C2)).unwrap();
@@ -1457,12 +1566,15 @@ fn swap_commits_in_branch_section() {
             commits: vec![make_commit(OID_A1, "A1"), make_commit(OID_A2, "A2")],
             label: "feature-a".to_string(),
             branch_names: vec!["feature-a".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
         }],
         integration_line: vec![IntegrationEntry::Merge {
             original_oid: Some(oid(OID_MERGE1)),
             label: "feature-a".to_string(),
         }],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     graph.swap_commits(oid(OID_A1), oid(OID_A2)).unwrap();
@@ -1481,12 +1593,16 @@ fn swap_commits_across_sections_errors() {
                 commits: vec![make_commit(OID_A1, "A1")],
                 label: "feature-a".to_string(),
                 branch_names: vec!["feature-a".to_string()],
+                pinned_tip: None,
+                parked: Vec::new(),
             },
             BranchSection {
                 reset_target: ONTO_LABEL.to_string(),
                 commits: vec![make_commit(OID_B1, "B1")],
                 label: "feature-b".to_string(),
                 branch_names: vec!["feature-b".to_string()],
+                pinned_tip: None,
+                parked: Vec::new(),
             },
         ],
         integration_line: vec![
@@ -1500,6 +1616,7 @@ fn swap_commits_across_sections_errors() {
             },
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     let result = graph.swap_commits(oid(OID_A1), oid(OID_B1));
@@ -1516,6 +1633,8 @@ fn swap_commits_across_section_and_integration_errors() {
             commits: vec![make_commit(OID_A1, "A1")],
             label: "feature-a".to_string(),
             branch_names: vec!["feature-a".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
         }],
         integration_line: vec![
             IntegrationEntry::Pick(make_commit(OID_C1, "C1")),
@@ -1525,6 +1644,7 @@ fn swap_commits_across_section_and_integration_errors() {
             },
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     let result = graph.swap_commits(oid(OID_A1), oid(OID_C1));
@@ -1539,6 +1659,7 @@ fn swap_commits_with_itself_errors() {
         branch_sections: vec![],
         integration_line: vec![IntegrationEntry::Pick(make_commit(OID_C1, "C1"))],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     let result = graph.swap_commits(oid(OID_C1), oid(OID_C1));
@@ -1552,6 +1673,7 @@ fn swap_commits_not_found_errors() {
         branch_sections: vec![],
         integration_line: vec![IntegrationEntry::Pick(make_commit(OID_C1, "C1"))],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     let result = graph.swap_commits(oid(OID_C1), oid(OID_C2));
@@ -1570,6 +1692,8 @@ fn swap_commits_on_integration_line_with_interleaved_merge() {
             commits: vec![make_commit(OID_A1, "A1")],
             label: "feature-a".to_string(),
             branch_names: vec!["feature-a".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
         }],
         integration_line: vec![
             IntegrationEntry::Pick(make_commit(OID_C1, "C1")),
@@ -1580,6 +1704,7 @@ fn swap_commits_on_integration_line_with_interleaved_merge() {
             IntegrationEntry::Pick(make_commit(OID_C2, "C2")),
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     graph.swap_commits(oid(OID_C1), oid(OID_C2)).unwrap();
@@ -1647,12 +1772,15 @@ fn move_all_colocated_commits_keeps_reset_targets_valid() {
             commits: vec![make_commit(OID_A1, "A1"), make_commit(OID_A2, "A2")],
             label: "feature-a".to_string(),
             branch_names: vec!["feature-a".to_string(), "feature-b".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
         }],
         integration_line: vec![IntegrationEntry::Merge {
             original_oid: Some(oid(OID_MERGE1)),
             label: "feature-a".to_string(),
         }],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     assert!(
@@ -1668,7 +1796,10 @@ fn move_all_colocated_commits_keeps_reset_targets_valid() {
 
     assert_eq!(graph.branch_sections.len(), 1);
     assert_eq!(graph.branch_sections[0].label, "feature-b");
-    assert_eq!(graph.branch_sections[0].reset_target, ONTO_LABEL);
+    assert_eq!(
+        graph.branch_sections[0].reset_target,
+        ONTO_LABEL.to_string()
+    );
     assert_eq!(graph.branch_sections[0].commits.len(), 2);
     assert_eq!(graph.base_refs, vec!["feature-a".to_string()]);
 
@@ -1696,12 +1827,15 @@ fn move_sole_colocated_commit_parks_the_other_branch() {
             commits: vec![make_commit(OID_A1, "A1")],
             label: "feature-a".to_string(),
             branch_names: vec!["feature-a".to_string(), "feature-b".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
         }],
         integration_line: vec![IntegrationEntry::Merge {
             original_oid: Some(oid(OID_MERGE1)),
             label: "feature-a".to_string(),
         }],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     assert_eq!(
@@ -1711,7 +1845,10 @@ fn move_sole_colocated_commit_parks_the_other_branch() {
 
     assert_eq!(graph.branch_sections.len(), 1);
     assert_eq!(graph.branch_sections[0].label, "feature-b");
-    assert_eq!(graph.branch_sections[0].reset_target, ONTO_LABEL);
+    assert_eq!(
+        graph.branch_sections[0].reset_target,
+        ONTO_LABEL.to_string()
+    );
     assert_eq!(graph.base_refs, vec!["feature-a".to_string()]);
     assert_eq!(graph.integration_line.len(), 1);
     assert!(matches!(
@@ -1734,12 +1871,16 @@ fn two_sections() -> Weave {
                 ],
                 label: "feature-a".to_string(),
                 branch_names: vec!["feature-a".to_string()],
+                pinned_tip: None,
+                parked: Vec::new(),
             },
             BranchSection {
                 reset_target: ONTO_LABEL.to_string(),
                 commits: vec![make_commit(OID_B1, "B1")],
                 label: "feature-b".to_string(),
                 branch_names: vec!["feature-b".to_string()],
+                pinned_tip: None,
+                parked: Vec::new(),
             },
         ],
         integration_line: vec![
@@ -1753,6 +1894,7 @@ fn two_sections() -> Weave {
             },
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     }
 }
 
@@ -1798,12 +1940,15 @@ fn move_commit_above_within_section_reorders() {
             ],
             label: "feature-a".to_string(),
             branch_names: vec!["feature-a".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
         }],
         integration_line: vec![IntegrationEntry::Merge {
             original_oid: Some(oid(OID_MERGE1)),
             label: "feature-a".to_string(),
         }],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     let parked = graph
@@ -1869,6 +2014,8 @@ fn move_commit_above_section_tip_equals_move_to_branch() {
             commits: vec![make_commit(OID_A1, "A1")],
             label: "feature-a".to_string(),
             branch_names: vec!["feature-a".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
         }],
         integration_line: vec![
             IntegrationEntry::Pick(make_commit(OID_C1, "C1")),
@@ -1878,6 +2025,7 @@ fn move_commit_above_section_tip_equals_move_to_branch() {
             },
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     let mut by_branch = build();
@@ -1901,12 +2049,16 @@ fn move_commit_above_leaves_refs_parked_on_the_anchor() {
                 commits: vec![make_commit(OID_A1, "A1"), make_commit(OID_A2, "A2")],
                 label: "outer".to_string(),
                 branch_names: vec!["outer".to_string()],
+                pinned_tip: None,
+                parked: Vec::new(),
             },
             BranchSection {
                 reset_target: "outer".to_string(),
                 commits: vec![make_commit(OID_B1, "S1")],
                 label: "stacked".to_string(),
                 branch_names: vec!["stacked".to_string()],
+                pinned_tip: None,
+                parked: Vec::new(),
             },
         ],
         integration_line: vec![IntegrationEntry::Merge {
@@ -1914,6 +2066,7 @@ fn move_commit_above_leaves_refs_parked_on_the_anchor() {
             label: "stacked".to_string(),
         }],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     let mut by_anchor = build();
@@ -1940,6 +2093,8 @@ fn move_commits_relative_keeps_the_block_order() {
             commits: vec![make_commit(OID_A1, "A1"), make_commit(OID_A2, "A2")],
             label: "feature-a".to_string(),
             branch_names: vec!["feature-a".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
         }],
         integration_line: vec![
             IntegrationEntry::Pick(make_commit(OID_C1, "C1")),
@@ -1950,6 +2105,7 @@ fn move_commits_relative_keeps_the_block_order() {
             },
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     let mut graph = build();
@@ -1981,6 +2137,8 @@ fn move_commit_relative_onto_the_integration_line() {
             commits: vec![make_commit(OID_A1, "A1")],
             label: "feature-a".to_string(),
             branch_names: vec!["feature-a".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
         }],
         integration_line: vec![
             IntegrationEntry::Pick(make_commit_with_refs(OID_C1, "C1", vec!["loose"])),
@@ -1990,6 +2148,7 @@ fn move_commit_relative_onto_the_integration_line() {
             },
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     let parked = graph
@@ -2070,9 +2229,12 @@ fn move_commits_relative_rejects_a_block_already_in_place() {
             ],
             label: "feature-c".to_string(),
             branch_names: vec!["feature-c".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
         }],
         integration_line: vec![],
         base_refs: vec![],
+        foreign: Default::default(),
     };
     let before = graph.to_todo();
     let err = graph
@@ -2103,6 +2265,8 @@ fn move_commit_above_across_a_merge_entry_is_not_in_place() {
             commits: vec![make_commit(OID_A1, "A1")],
             label: "feature-a".to_string(),
             branch_names: vec!["feature-a".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
         }],
         integration_line: vec![
             IntegrationEntry::Pick(make_commit(OID_C1, "C1")),
@@ -2113,6 +2277,7 @@ fn move_commit_above_across_a_merge_entry_is_not_in_place() {
             IntegrationEntry::Pick(make_commit(OID_C2, "C2")),
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     graph
@@ -2138,6 +2303,8 @@ fn move_commit_above_a_colocated_tip_advances_every_branch() {
             commits: vec![make_commit(OID_A1, "A1")],
             label: "feature-a".to_string(),
             branch_names: vec!["feature-a".to_string(), "feature-b".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
         }],
         integration_line: vec![
             IntegrationEntry::Pick(make_commit(OID_C1, "C1")),
@@ -2147,6 +2314,7 @@ fn move_commit_above_a_colocated_tip_advances_every_branch() {
             },
         ],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     let mut by_anchor = build();
@@ -2258,12 +2426,15 @@ fn replace_branch_commits_takes_the_remote_version() {
             commits: vec![make_commit(OID_A1, "A1")],
             label: "feature-a".to_string(),
             branch_names: vec!["feature-a".to_string()],
+            pinned_tip: None,
+            parked: Vec::new(),
         }],
         integration_line: vec![IntegrationEntry::Merge {
             original_oid: Some(oid(OID_MERGE1)),
             label: "feature-a".to_string(),
         }],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     assert!(graph.replace_branch_commits(
@@ -2292,6 +2463,8 @@ fn replace_branch_commits_refuses_a_shared_section() {
         commits,
         label: "feature-a".to_string(),
         branch_names,
+        pinned_tip: None,
+        parked: Vec::new(),
     };
     let names = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     let mut graph = Weave {
@@ -2302,6 +2475,7 @@ fn replace_branch_commits_refuses_a_shared_section() {
         )],
         integration_line: vec![],
         base_refs: vec![],
+        foreign: Default::default(),
     };
     assert_eq!(
         graph.other_refs_in_section("feature-a"),
@@ -2324,7 +2498,616 @@ fn replace_branch_commits_refuses_a_shared_section() {
     assert_eq!(graph.other_refs_in_section("missing"), None);
 }
 
-// ── The rebase base label ───────────────────────────────────────────────
+// ── Foreign (pinned) sections, Spec 025 ─────────────────────────────────
+
+fn pinned_graph() -> Weave {
+    Weave {
+        base_oid: oid(BASE),
+        branch_sections: vec![
+            BranchSection {
+                reset_target: ONTO_LABEL.to_string(),
+                commits: vec![make_commit(OID_A1, "A1")],
+                label: "feature-a".to_string(),
+                branch_names: vec!["feature-a".to_string()],
+                pinned_tip: None,
+                parked: Vec::new(),
+            },
+            BranchSection {
+                reset_target: ONTO_LABEL.to_string(),
+                commits: vec![make_commit(OID_B1, "B1"), make_commit(OID_C1, "C1")],
+                label: "theirs".to_string(),
+                branch_names: vec!["theirs".to_string()],
+                pinned_tip: Some(oid(OID_C1)),
+                parked: Vec::new(),
+            },
+        ],
+        integration_line: vec![
+            IntegrationEntry::Merge {
+                original_oid: Some(oid(OID_MERGE1)),
+                label: "feature-a".to_string(),
+            },
+            IntegrationEntry::Merge {
+                original_oid: Some(oid(OID_MERGE2)),
+                label: "theirs".to_string(),
+            },
+            IntegrationEntry::Pick(make_commit(OID_INT, "Int")),
+        ],
+        base_refs: vec![],
+        foreign: Default::default(),
+    }
+}
+
+#[test]
+fn pinned_section_is_merged_by_hash_and_never_replayed() {
+    let todo = pinned_graph().to_todo();
+
+    assert!(!todo.contains(&oid(OID_B1).to_string()), "{todo}");
+    assert!(!todo.contains("label theirs"), "{todo}");
+    assert!(!todo.contains("refs/heads/theirs"), "{todo}");
+    assert!(
+        todo.contains(&format!(
+            "merge -C {} {} # Merge branch 'theirs'",
+            oid(OID_MERGE2),
+            oid(OID_C1)
+        )),
+        "{todo}"
+    );
+    // The own branch still replays.
+    assert!(todo.contains("label feature-a"), "{todo}");
+    assert!(todo.contains("update-ref refs/heads/feature-a"), "{todo}");
+}
+
+#[test]
+fn every_mutation_refuses_a_pinned_commit() {
+    let theirs = oid(OID_B1);
+    let ours = oid(OID_A1);
+    let refused = |result: anyhow::Result<()>| {
+        let err = result.unwrap_err().to_string();
+        assert!(err.contains("foreign branch `theirs`"), "{err}");
+    };
+
+    let mut graph = pinned_graph();
+    refused(graph.move_commit(theirs, "feature-a").map(drop));
+    refused(graph.fixup_commit(theirs, ours));
+    refused(graph.fixup_commit(ours, theirs));
+    refused(graph.swap_commits(theirs, oid(OID_C1)));
+    refused(graph.require_commit(theirs));
+    refused(
+        graph
+            .move_commits_relative(&[ours], theirs, Position::Above)
+            .map(drop),
+    );
+    assert!(!graph.edit_commit(theirs));
+    assert!(graph.drop_commit(theirs, EmptiedRefs::Park).is_none());
+    assert!(!graph.replace_branch_commits("theirs", vec![make_commit(OID_FIX, "F")]));
+    assert!(!graph.track_commit(theirs, "_loom-track"));
+
+    let err = graph.move_commit(ours, "theirs").unwrap_err().to_string();
+    assert!(err.contains("Branch `theirs` is foreign"), "{err}");
+
+    // Nothing above changed the graph.
+    assert_eq!(graph.to_todo(), pinned_graph().to_todo());
+}
+
+#[test]
+fn pinned_section_can_be_dropped_and_repinned() {
+    let mut graph = pinned_graph();
+    assert!(graph.repin_branch(
+        "theirs",
+        oid(OID_FIX),
+        vec![make_commit(OID_FIX, "F")],
+        vec![]
+    ));
+    assert!(
+        graph
+            .to_todo()
+            .contains(&format!("merge -C {} {}", oid(OID_MERGE2), oid(OID_FIX)))
+    );
+    assert!(!graph.repin_branch("feature-a", oid(OID_FIX), vec![], vec![]));
+    assert_eq!(graph.pinned_owner(oid(OID_FIX)), Some("theirs"));
+
+    assert!(graph.drop_branch("theirs"));
+    assert!(!graph.to_todo().contains("theirs"));
+}
+
+#[test]
+fn from_repo_pins_a_foreign_branch_based_on_an_old_upstream() {
+    use crate::core::test_helpers::TestRepo;
+
+    let test_repo = TestRepo::new_with_remote();
+    let old_base = test_repo.find_remote_branch_target("origin/main");
+    test_repo.create_branch_at("theirs", &old_base.to_string());
+    test_repo.switch_branch("theirs");
+    test_repo.commit("T1", "t1.txt");
+    let tip = test_repo.commit("T2", "t2.txt");
+    test_repo.switch_branch("integration");
+    test_repo.commit("Int", "int.txt");
+    crate::core::foreign::mark(&test_repo.workdir(), "theirs").unwrap();
+    test_repo.merge_no_ff("theirs");
+
+    let graph = Weave::from_repo(&test_repo.repo).unwrap();
+
+    assert_eq!(graph.branch_sections.len(), 1);
+    assert_eq!(graph.branch_sections[0].pinned_tip, Some(tip));
+    assert_eq!(graph.branch_sections[0].commits.len(), 2);
+    assert!(
+        graph
+            .to_todo()
+            .contains(&format!("{tip} # Merge branch 'theirs'"))
+    );
+}
+
+/// The upstream gained U1 after the weave's base, and `theirs` and `own` both
+/// start there: the pinned section holds T1 alone, and `own` is no stack on it.
+#[test]
+fn from_repo_leaves_upstream_commits_above_the_base_out_of_a_foreign_section() {
+    use crate::core::test_helpers::TestRepo;
+
+    let test_repo = TestRepo::new_with_remote();
+    let up1 = test_repo.add_remote_commits(&["U1"]);
+    test_repo.fetch_remote();
+    let theirs = test_repo.branch_with_commits("theirs", up1, &["T1"]);
+    test_repo.branch_with_commits("own", up1, &["O1"]);
+    crate::core::foreign::mark(&test_repo.workdir(), "theirs").unwrap();
+    test_repo.merge_no_ff("theirs");
+    test_repo.merge_no_ff("own");
+
+    let graph = Weave::from_repo(&test_repo.repo).unwrap();
+
+    let pinned = &graph.branch_sections[0];
+    assert_eq!(pinned.pinned_tip, Some(theirs));
+    let commits: Vec<Oid> = pinned.commits.iter().map(|c| c.oid).collect();
+    assert_eq!(commits, vec![theirs]);
+    let own = &graph.branch_sections[1];
+    assert_eq!(own.label, "own");
+    assert_eq!(own.reset_target, ONTO_LABEL.to_string());
+}
+
+#[test]
+fn filter_drops_a_landed_pinned_section_whole() {
+    use crate::core::test_helpers::TestRepo;
+
+    let test_repo = TestRepo::new_with_remote();
+    let base = test_repo.find_remote_branch_target("origin/main");
+    test_repo.create_branch_at("theirs", &base.to_string());
+    test_repo.switch_branch("theirs");
+    test_repo.commit("T1", "t1.txt");
+    test_repo.switch_branch("integration");
+    crate::core::foreign::mark(&test_repo.workdir(), "theirs").unwrap();
+    test_repo.merge_no_ff("theirs");
+    test_repo.push_branch_to_remote_main("theirs");
+
+    let upstream = test_repo.find_remote_branch_target("origin/main");
+    let mut graph = Weave::from_repo(&test_repo.repo).unwrap();
+    let emptied = graph
+        .filter_upstream_commits(&test_repo.repo, &test_repo.workdir(), upstream)
+        .unwrap();
+
+    assert_eq!(emptied, vec!["theirs".to_string()]);
+    assert!(graph.branch_sections.is_empty());
+}
+
+/// `own` (O1) stacked on foreign `theirs` (T1), merged once at `own`.
+fn stacked_on_foreign_repo() -> (crate::core::test_helpers::TestRepo, Oid, Oid) {
+    use crate::core::test_helpers::TestRepo;
+
+    let test_repo = TestRepo::new_with_remote();
+    let base = test_repo.find_remote_branch_target("origin/main");
+    test_repo.create_branch_at("theirs", &base.to_string());
+    test_repo.switch_branch("theirs");
+    let theirs_tip = test_repo.commit("T1", "t1.txt");
+    test_repo.create_branch("own");
+    test_repo.switch_branch("own");
+    let own_tip = test_repo.commit("O1", "o1.txt");
+    test_repo.switch_branch("integration");
+    crate::core::foreign::mark(&test_repo.workdir(), "theirs").unwrap();
+    test_repo.merge_no_ff("own");
+    (test_repo, theirs_tip, own_tip)
+}
+
+#[test]
+fn from_repo_stacks_an_own_branch_on_a_foreign_one() {
+    let (test_repo, theirs_tip, own_tip) = stacked_on_foreign_repo();
+
+    let graph = Weave::from_repo(&test_repo.repo).unwrap();
+
+    assert_eq!(graph.branch_sections.len(), 2);
+    let pinned = &graph.branch_sections[0];
+    assert_eq!(pinned.label, "theirs");
+    assert_eq!(pinned.pinned_tip, Some(theirs_tip));
+    let own = &graph.branch_sections[1];
+    assert_eq!(own.reset_target, "theirs".to_string());
+    assert_eq!(own.pinned_tip, None);
+    assert_eq!(
+        own.commits.iter().map(|c| c.oid).collect::<Vec<_>>(),
+        vec![own_tip]
+    );
+    let todo = graph.to_todo();
+    assert!(
+        todo.contains(&format!("reset {theirs_tip}\npick {own_tip}")),
+        "{todo}"
+    );
+    assert!(todo.contains("update-ref refs/heads/own"), "{todo}");
+    assert!(!todo.contains("refs/heads/theirs"), "{todo}");
+    assert!(!todo.contains(&format!("pick {theirs_tip}")), "{todo}");
+    assert_eq!(graph.stacked_on("theirs"), vec!["own".to_string()]);
+}
+
+#[test]
+fn from_repo_keeps_both_merges_of_a_hand_built_stack() {
+    use crate::core::test_helpers::TestRepo;
+
+    let test_repo = TestRepo::new_with_remote();
+    let base = test_repo.find_remote_branch_target("origin/main");
+    test_repo.create_branch_at("theirs", &base.to_string());
+    test_repo.switch_branch("theirs");
+    let theirs_tip = test_repo.commit("T1", "t1.txt");
+    test_repo.create_branch("own");
+    test_repo.switch_branch("own");
+    test_repo.commit("O1", "o1.txt");
+    test_repo.switch_branch("integration");
+    crate::core::foreign::mark(&test_repo.workdir(), "theirs").unwrap();
+    test_repo.merge_no_ff("theirs");
+    test_repo.merge_no_ff("own");
+
+    let graph = Weave::from_repo(&test_repo.repo).unwrap();
+
+    assert_eq!(graph.branch_sections.len(), 2, "one pinned section, reused");
+    let todo = graph.to_todo();
+    assert!(
+        todo.contains(&format!("{theirs_tip} # Merge branch 'theirs'")),
+        "{todo}"
+    );
+    assert!(todo.contains(&format!("reset {theirs_tip}\n")), "{todo}");
+    assert!(todo.contains("Merge branch 'own'"), "{todo}");
+}
+
+#[test]
+fn from_repo_stacks_an_own_chain_on_a_foreign_branch() {
+    let (test_repo, theirs_tip, own_tip) = stacked_on_foreign_repo();
+    test_repo.switch_branch("own");
+    test_repo.create_branch("top");
+    test_repo.switch_branch("top");
+    let top_tip = test_repo.commit("P1", "p1.txt");
+    test_repo.switch_branch("integration");
+    test_repo.reset_hard(test_repo.get_oid(1));
+    test_repo.merge_no_ff("top");
+
+    let graph = Weave::from_repo(&test_repo.repo).unwrap();
+
+    let own = &graph.branch_sections[1];
+    assert_eq!(own.label, "top");
+    assert_eq!(own.reset_target, "theirs".to_string());
+    assert_eq!(own.commits[0].oid, own_tip);
+    assert_eq!(own.commits[0].update_refs, vec!["own".to_string()]);
+    assert_eq!(own.commits[1].oid, top_tip);
+    assert!(graph.to_todo().contains(&format!("reset {theirs_tip}\n")));
+}
+
+#[test]
+fn from_repo_keeps_a_section_pinned_when_its_foreign_ref_moved_back() {
+    use crate::core::test_helpers::TestRepo;
+
+    let test_repo = TestRepo::new_with_remote();
+    let base = test_repo.find_remote_branch_target("origin/main");
+    test_repo.create_branch_at("theirs", &base.to_string());
+    test_repo.switch_branch("theirs");
+    let first = test_repo.commit("T1", "t1.txt");
+    let tip = test_repo.commit("T2", "t2.txt");
+    test_repo.switch_branch("integration");
+    crate::core::foreign::mark(&test_repo.workdir(), "theirs").unwrap();
+    test_repo.merge_no_ff("theirs");
+    test_repo.delete_branch("theirs");
+    test_repo.create_branch_at("theirs", &first.to_string());
+    crate::core::foreign::mark(&test_repo.workdir(), "theirs").unwrap();
+
+    let graph = Weave::from_repo(&test_repo.repo).unwrap();
+
+    assert_eq!(graph.branch_sections[0].pinned_tip, Some(tip));
+    assert!(!graph.to_todo().contains("refs/heads/theirs"));
+}
+
+/// `pinned_graph` with own branch `mine` co-located at the foreign tip.
+fn colocated_pinned_graph() -> Weave {
+    let mut graph = pinned_graph();
+    graph.branch_sections[1]
+        .branch_names
+        .push("mine".to_string());
+    graph
+}
+
+#[test]
+fn stacked_own_section_resets_to_the_pinned_tip_by_hash() {
+    let mut graph = colocated_pinned_graph();
+    graph.move_commit(oid(OID_INT), "mine").unwrap();
+
+    let todo = graph.to_todo();
+    assert!(
+        todo.contains(&format!(
+            "reset {}\npick {} # Int\nlabel mine\nupdate-ref refs/heads/mine",
+            oid(OID_C1),
+            oid(OID_INT)
+        )),
+        "{todo}"
+    );
+    assert!(!todo.contains("label theirs"), "{todo}");
+    assert!(!todo.contains("refs/heads/theirs"), "{todo}");
+    // The foreign merge became the own branch's, with a new message.
+    assert!(todo.contains("merge mine # Merge branch 'mine'"), "{todo}");
+    assert!(!todo.contains("Merge branch 'theirs'"), "{todo}");
+}
+
+#[test]
+fn a_foreign_tip_reached_only_through_an_own_section_gives_a_new_branch_a_merge() {
+    let mut graph = colocated_pinned_graph();
+    graph
+        .integration_line
+        .retain(|e| !matches!(e, IntegrationEntry::Merge { label, .. } if label == "theirs"));
+    graph.move_commit(oid(OID_INT), "mine").unwrap();
+
+    assert!(graph.to_todo().contains("merge mine # Merge branch 'mine'"));
+}
+
+#[test]
+fn the_foreign_label_is_still_refused_as_a_target() {
+    let mut graph = colocated_pinned_graph();
+    let err = graph.move_commit(oid(OID_INT), "theirs").unwrap_err();
+    assert!(
+        err.to_string().contains("Branch `theirs` is foreign"),
+        "{err}"
+    );
+}
+
+#[test]
+fn dropping_the_own_stack_hands_its_merge_back_to_the_foreign_tip() {
+    let mut graph = colocated_pinned_graph();
+    graph.move_commit(oid(OID_INT), "mine").unwrap();
+
+    assert!(graph.drop_branch("mine"));
+
+    let todo = graph.to_todo();
+    assert!(
+        todo.contains(&format!("merge {} # Merge branch 'theirs'", oid(OID_C1))),
+        "{todo}"
+    );
+    assert!(!todo.contains("mine"), "{todo}");
+}
+
+#[test]
+fn dropping_the_own_stack_last_commit_hands_the_merge_back_too() {
+    let mut graph = colocated_pinned_graph();
+    graph.move_commit(oid(OID_INT), "mine").unwrap();
+
+    let parked = graph.drop_commit(oid(OID_INT), EmptiedRefs::Park).unwrap();
+
+    assert_eq!(parked, vec!["mine".to_string()]);
+    let todo = graph.to_todo();
+    assert!(
+        todo.contains(&format!("merge {} # Merge branch 'theirs'", oid(OID_C1))),
+        "{todo}"
+    );
+    // Parked at the foreign tip it was stacked on.
+    assert!(
+        todo.contains(&format!(
+            "reset {}\nupdate-ref refs/heads/mine",
+            oid(OID_C1)
+        )),
+        "{todo}"
+    );
+}
+
+#[test]
+fn a_repinned_foreign_tip_moves_the_own_stack_onto_it() {
+    let mut graph = colocated_pinned_graph();
+    graph.move_commit(oid(OID_INT), "mine").unwrap();
+
+    assert!(graph.repin_branch(
+        "theirs",
+        oid(OID_FIX),
+        vec![make_commit(OID_FIX, "F")],
+        vec![]
+    ));
+
+    let todo = graph.to_todo();
+    assert!(
+        todo.contains(&format!("reset {}\npick {}", oid(OID_FIX), oid(OID_INT))),
+        "{todo}"
+    );
+}
+
+/// A foreign tip that is a merge of upstream commits has no commit of its
+/// own above the base to carry the refs parked on it.
+#[test]
+fn a_merge_only_pinned_tip_still_carries_the_refs_parked_on_it() {
+    let mut graph = colocated_pinned_graph();
+    graph.branch_sections[1].commits.clear();
+    graph.move_commit(oid(OID_INT), "mine").unwrap();
+    let parked = graph.drop_commit(oid(OID_INT), EmptiedRefs::Park).unwrap();
+    assert_eq!(parked, vec!["mine".to_string()]);
+    let parked_at = |tip: &str| format!("reset {}\nupdate-ref refs/heads/mine", oid(tip));
+    assert!(
+        graph.to_todo().contains(&parked_at(OID_C1)),
+        "{}",
+        graph.to_todo()
+    );
+
+    assert!(graph.repin_branch("theirs", oid(OID_FIX), vec![], vec![]));
+
+    let todo = graph.to_todo();
+    assert!(todo.contains(&parked_at(OID_FIX)), "{todo}");
+    assert!(!todo.contains(&oid(OID_C1).to_string()), "{todo}");
+}
+
+#[test]
+fn dropping_the_foreign_section_moves_the_own_stack_to_onto() {
+    let mut graph = colocated_pinned_graph();
+    graph.move_commit(oid(OID_INT), "mine").unwrap();
+
+    assert!(graph.drop_branch("theirs"));
+
+    assert_eq!(
+        graph.branch_sections.last().unwrap().reset_target,
+        ONTO_LABEL.to_string()
+    );
+    let todo = graph.to_todo();
+    assert!(
+        todo.contains(&format!("reset {ONTO_LABEL}\npick {}", oid(OID_INT))),
+        "{todo}"
+    );
+    assert!(!todo.contains(&oid(OID_C1).to_string()), "{todo}");
+    assert!(todo.contains("merge mine # Merge branch 'mine'"), "{todo}");
+}
+
+/// A colleague's branch built on a woven own one is refused: its pinned
+/// section would swallow the own commits, beyond any command's reach.
+#[test]
+fn from_repo_refuses_a_foreign_branch_built_on_a_woven_own_branch() {
+    use crate::core::test_helpers::TestRepo;
+
+    let test_repo = TestRepo::new_with_remote();
+    let base = test_repo.find_remote_branch_target("origin/main");
+    test_repo.create_branch_at("mine", &base.to_string());
+    test_repo.switch_branch("mine");
+    test_repo.commit("A", "a.txt");
+    test_repo.create_branch("theirs");
+    test_repo.switch_branch("theirs");
+    test_repo.commit("B", "b.txt");
+    test_repo.switch_branch("integration");
+    test_repo.merge_no_ff("mine");
+    crate::core::foreign::mark(&test_repo.workdir(), "theirs").unwrap();
+    test_repo.merge_no_ff("theirs");
+
+    let err = Weave::from_repo(&test_repo.repo).unwrap_err().to_string();
+
+    assert_eq!(
+        err,
+        "Foreign branch `theirs` is built on branch `mine`, which loom does not support\nTo let loom rewrite and push `theirs`, clear its mark: `git config --unset branch.theirs.loomForeign`"
+    );
+}
+
+/// A merged tip below its foreign ref, which another worktree's update moved
+/// on, stays pinned and is never replayed as own.
+#[test]
+fn from_repo_pins_a_merge_below_its_foreign_ref() {
+    use crate::core::test_helpers::TestRepo;
+
+    let test_repo = TestRepo::new_with_remote();
+    let base = test_repo.find_remote_branch_target("origin/main");
+    test_repo.create_branch_at("theirs", &base.to_string());
+    test_repo.switch_branch("theirs");
+    let woven = test_repo.commit("T1", "t1.txt");
+    test_repo.switch_branch("integration");
+    crate::core::foreign::mark(&test_repo.workdir(), "theirs").unwrap();
+    test_repo.merge_no_ff("theirs");
+    test_repo.switch_branch("theirs");
+    test_repo.commit("T2", "t2.txt");
+    test_repo.switch_branch("integration");
+
+    let graph = Weave::from_repo(&test_repo.repo).unwrap();
+
+    assert_eq!(graph.branch_sections.len(), 1);
+    assert_eq!(graph.branch_sections[0].label, "theirs");
+    assert_eq!(graph.branch_sections[0].pinned_tip, Some(woven));
+    assert!(!graph.to_todo().contains(&format!("pick {woven}")));
+}
+
+/// A foreign branch merged at F1, fast-forwarded to F2 and merged again keeps
+/// one label per merge, so a replay merges both tips.
+#[test]
+fn from_repo_merges_each_tip_of_a_foreign_branch_merged_twice() {
+    use crate::core::test_helpers::TestRepo;
+
+    let test_repo = TestRepo::new_with_remote();
+    let base = test_repo.find_remote_branch_target("origin/main");
+    test_repo.create_branch_at("theirs", &base.to_string());
+    test_repo.switch_branch("theirs");
+    let first = test_repo.commit("T1", "t1.txt");
+    test_repo.switch_branch("integration");
+    crate::core::foreign::mark(&test_repo.workdir(), "theirs").unwrap();
+    test_repo.merge_no_ff("theirs");
+    test_repo.switch_branch("theirs");
+    let second = test_repo.commit("T2", "t2.txt");
+    test_repo.switch_branch("integration");
+    test_repo.merge_no_ff("theirs");
+
+    let graph = Weave::from_repo(&test_repo.repo).unwrap();
+    let todo = graph.to_todo();
+
+    assert!(todo.contains(&format!("{first} # Merge branch")), "{todo}");
+    assert!(
+        todo.contains(&format!("{second} # Merge branch 'theirs'")),
+        "{todo}"
+    );
+    assert_eq!(graph.pinned_owner(first), Some("theirs"));
+    run_rebase(
+        &test_repo.workdir(),
+        Some(&graph.base_oid.to_string()),
+        &todo,
+    )
+    .unwrap();
+    assert_eq!(test_repo.read_file("t2.txt"), "T2");
+    assert_eq!(test_repo.get_branch_target("theirs"), second);
+}
+
+/// `branch mine --on upper`, a foreign tip whose section holds the foreign
+/// ref `lower` below it, leaves every later weave buildable.
+#[test]
+fn from_repo_keeps_an_own_ref_at_a_pinned_tip_above_an_inner_foreign_ref() {
+    use crate::core::test_helpers::TestRepo;
+
+    let test_repo = TestRepo::new_with_remote();
+    let base = test_repo.find_remote_branch_target("origin/main");
+    test_repo.create_branch_at("lower", &base.to_string());
+    test_repo.switch_branch("lower");
+    test_repo.commit("L1", "l1.txt");
+    test_repo.create_branch("upper");
+    test_repo.switch_branch("upper");
+    let tip = test_repo.commit("U1", "u1.txt");
+    test_repo.switch_branch("integration");
+    crate::core::foreign::mark(&test_repo.workdir(), "lower").unwrap();
+    crate::core::foreign::mark(&test_repo.workdir(), "upper").unwrap();
+    test_repo.merge_no_ff("upper");
+    test_repo.create_branch_at("mine", &tip.to_string());
+
+    let graph = Weave::from_repo(&test_repo.repo).unwrap();
+
+    assert_eq!(graph.branch_sections.len(), 1);
+    assert_eq!(graph.branch_sections[0].pinned_tip, Some(tip));
+    assert!(
+        graph.branch_sections[0]
+            .branch_names
+            .contains(&"mine".to_string())
+    );
+    graph.refuse_pinned_branch("mine").unwrap();
+}
+
+#[test]
+fn from_repo_refuses_an_own_branch_that_merged_a_foreign_one_in() {
+    use crate::core::test_helpers::TestRepo;
+
+    let test_repo = TestRepo::new_with_remote();
+    let base = test_repo.find_remote_branch_target("origin/main");
+    test_repo.create_branch_at("theirs", &base.to_string());
+    test_repo.switch_branch("theirs");
+    test_repo.commit("T1", "t1.txt");
+    test_repo.create_branch_at("mine", &base.to_string());
+    test_repo.switch_branch("mine");
+    test_repo.commit("O1", "o1.txt");
+    test_repo.merge_no_ff("theirs");
+    test_repo.commit("O2", "o2.txt");
+    test_repo.switch_branch("integration");
+    crate::core::foreign::mark(&test_repo.workdir(), "theirs").unwrap();
+    test_repo.merge_no_ff("mine");
+
+    let err = Weave::from_repo(&test_repo.repo).unwrap_err().to_string();
+
+    assert_eq!(
+        err,
+        "Branch `mine` has foreign branch `theirs` merged in, which loom does not support\nTo let loom rewrite and push `theirs`, clear its mark: `git config --unset branch.theirs.loomForeign`"
+    );
+}
+
+// ── The rebase base and section labels ──────────────────────────────────
 
 /// A branch named `onto`, in any case, is woven like any other: its label
 /// does not take over the base the other sections reset to.
@@ -2368,12 +3151,16 @@ fn drop_last_commit_stacked_on_onto_parks_at_its_tip() {
                 commits: vec![make_commit(OID_A1, "A1")],
                 label: "onto".to_string(),
                 branch_names: vec!["onto".to_string()],
+                pinned_tip: None,
+                parked: Vec::new(),
             },
             BranchSection {
                 reset_target: "onto".to_string(),
                 commits: vec![make_commit(OID_B1, "B1")],
                 label: "top".to_string(),
                 branch_names: vec!["top".to_string()],
+                pinned_tip: None,
+                parked: Vec::new(),
             },
         ],
         integration_line: vec![IntegrationEntry::Merge {
@@ -2381,6 +3168,7 @@ fn drop_last_commit_stacked_on_onto_parks_at_its_tip() {
             label: "top".to_string(),
         }],
         base_refs: vec![],
+        foreign: Default::default(),
     };
 
     assert_eq!(
@@ -2392,4 +3180,169 @@ fn drop_last_commit_stacked_on_onto_parks_at_its_tip() {
         vec!["top".to_string()]
     );
     assert!(graph.base_refs.is_empty());
+}
+
+#[test]
+fn an_own_section_beside_a_foreign_onto_resets_to_the_base() {
+    use crate::core::test_helpers::TestRepo;
+
+    let test_repo = TestRepo::new_with_remote();
+    let base = test_repo.find_remote_branch_target("origin/main");
+    test_repo.branch_with_commits("onto", base, &["T1"]);
+    let mine = test_repo.branch_with_commits("mine", base, &["M1"]);
+    crate::core::foreign::mark(&test_repo.workdir(), "onto").unwrap();
+    test_repo.merge_no_ff("onto");
+    test_repo.merge_no_ff("mine");
+
+    let todo = Weave::from_repo(&test_repo.repo).unwrap().to_todo();
+
+    assert!(
+        todo.contains(&format!("reset {ONTO_LABEL}\npick {mine}")),
+        "{todo}"
+    );
+}
+
+// ── The foreign boundary, Spec 025 ──────────────────────────────────────
+
+#[test]
+fn from_repo_refuses_an_own_branch_merging_a_separately_woven_foreign_one() {
+    use crate::core::test_helpers::TestRepo;
+
+    let test_repo = TestRepo::new_with_remote();
+    let base = test_repo.find_remote_branch_target("origin/main");
+    test_repo.branch_with_commits("theirs", base, &["T1"]);
+    test_repo.branch_with_commits("mine", base, &["O1"]);
+    crate::core::foreign::mark(&test_repo.workdir(), "theirs").unwrap();
+    test_repo.merge_no_ff("theirs");
+    test_repo.switch_branch("mine");
+    test_repo.merge_no_ff("theirs");
+    test_repo.switch_branch("integration");
+    test_repo.merge_no_ff("mine");
+
+    let err = Weave::from_repo(&test_repo.repo).unwrap_err().to_string();
+
+    assert_eq!(
+        err,
+        "Branch `mine` has foreign branch `theirs` merged in, which loom does not support\nTo let loom rewrite and push `theirs`, clear its mark: `git config --unset branch.theirs.loomForeign`"
+    );
+}
+
+/// `lower` stacked on foreign `theirs`, `upper` on `lower`, merged once at
+/// `upper`; the colleague's remote branch then takes `lower` in.
+#[test]
+fn from_repo_keeps_an_own_layer_own_when_the_foreign_remote_takes_it() {
+    use crate::core::test_helpers::TestRepo;
+
+    let test_repo = TestRepo::new_with_remote();
+    let base = test_repo.find_remote_branch_target("origin/main");
+    let theirs = test_repo.branch_with_commits("theirs", base, &["T1"]);
+    let lower = test_repo.branch_with_commits("lower", theirs, &["L1"]);
+    test_repo.branch_with_commits("upper", lower, &["U1"]);
+    crate::core::foreign::mark(&test_repo.workdir(), "theirs").unwrap();
+    test_repo.merge_no_ff("upper");
+    crate::git::run_git(
+        &test_repo.workdir(),
+        &["push", "-q", "-u", "origin", "theirs"],
+    )
+    .unwrap();
+    let remote_tip = test_repo.branch_with_commits("scratch", lower, &["T2"]);
+    test_repo
+        .repo
+        .reference("refs/remotes/origin/theirs", remote_tip, true, "test")
+        .unwrap();
+
+    let graph = Weave::from_repo(&test_repo.repo).unwrap();
+
+    let own = graph
+        .branch_sections
+        .iter()
+        .find(|s| s.label == "upper")
+        .unwrap();
+    assert_eq!(own.commits[0].oid, lower);
+    assert_eq!(own.commits[0].update_refs, vec!["lower".to_string()]);
+    assert!(
+        graph
+            .to_todo()
+            .contains(&format!("reset {theirs}\npick {lower}"))
+    );
+}
+
+#[test]
+fn from_repo_refuses_a_foreign_commit_on_the_integration_line() {
+    use crate::core::test_helpers::TestRepo;
+
+    let test_repo = TestRepo::new_with_remote();
+    let loose = test_repo.commit("Loose", "loose.txt");
+    test_repo.create_branch_at("theirs", &loose.to_string());
+    crate::core::foreign::mark(&test_repo.workdir(), "theirs").unwrap();
+
+    let err = Weave::from_repo(&test_repo.repo).unwrap_err().to_string();
+
+    assert!(
+        err.contains("on `integration` belongs to foreign branch `theirs`"),
+        "{err}"
+    );
+}
+
+/// `mine` is the only name at a pinned tip, as when no foreign ref sits
+/// there: the commit splits off on top of it rather than joining a section
+/// nothing replays.
+#[test]
+fn move_commit_to_the_only_name_at_a_pinned_tip_splits_it_off() {
+    let mut graph = pinned_graph();
+    graph.branch_sections[1].branch_names = vec!["mine".to_string()];
+    graph.move_commit(oid(OID_INT), "mine").unwrap();
+
+    let todo = graph.to_todo();
+    assert!(
+        todo.contains(&format!(
+            "reset {}\npick {} # Int\nlabel mine\nupdate-ref refs/heads/mine",
+            oid(OID_C1),
+            oid(OID_INT)
+        )),
+        "{todo}"
+    );
+    assert!(todo.contains("merge mine # Merge branch 'mine'"), "{todo}");
+}
+
+/// The older merge of `theirs` has no ref to name its section, so it gets
+/// a generated label; an own branch of that very name keeps its own merge.
+#[test]
+fn an_own_branch_named_like_a_generated_label_keeps_its_merge() {
+    use crate::core::test_helpers::TestRepo;
+    let test_repo = TestRepo::new_with_remote();
+    let base = test_repo.find_remote_branch_target("origin/main");
+    let first = test_repo.branch_with_commits("theirs", base, &["T1"]);
+    crate::core::foreign::mark(&test_repo.workdir(), "theirs").unwrap();
+    test_repo.merge_no_ff("theirs");
+    let second = test_repo.branch_with_commits("scratch", first, &["T2"]);
+    test_repo
+        .repo
+        .reference("refs/heads/theirs", second, true, "test")
+        .unwrap();
+    test_repo.delete_branch("scratch");
+    test_repo.merge_no_ff("theirs");
+    let own = format!("section-{}", crate::git::short_hash(&first.to_string()));
+    test_repo.branch_with_commits(&own, base, &["O1"]);
+    test_repo.merge_no_ff(&own);
+
+    let graph = Weave::from_repo(&test_repo.repo).unwrap();
+    let todo = graph.to_todo();
+
+    let merges: Vec<&str> = todo.lines().filter(|l| l.starts_with("merge ")).collect();
+    assert_eq!(merges.len(), 3, "{todo}");
+    assert!(
+        merges.iter().any(|l| l.contains(&format!(" {first} "))),
+        "{todo}"
+    );
+    assert!(
+        merges.iter().any(|l| l.contains(&format!(" {second} "))),
+        "{todo}"
+    );
+    assert!(
+        merges
+            .iter()
+            .any(|l| l.contains(&format!(" {own} # Merge branch '{own}'"))),
+        "{todo}"
+    );
 }

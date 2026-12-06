@@ -59,8 +59,8 @@ repository, staged changes included, rather than leaving resumable state.
 | Tip equals merge-base | Delete only the ref, without confirmation: it has no commit to lose. Do not rebase or require a clean working tree. Print `Dropped empty branch <name>`. |
 | Woven (tip is off the first-parent line) | Remove its section and merge entry, drop its owned commits, update affected refs, then delete its ref atomically. |
 | Non-woven (tip is on the first-parent line) | Drop its owned commits from the integration line and delete its ref. |
-| Co-located (woven or not) | Delete only the target ref; the sibling keeps every commit and nothing is rewritten, merge message included. A ref git refuses to delete fails the drop. |
-| Inner/stacked woven (tip inside another branch's section) | Delete only the ref; the outer branch keeps every commit and nothing is rewritten. Use the sibling-keeping messages with the outer branch as the sibling. |
+| Co-located (woven or not) | Delete only the target ref; the sibling keeps every commit and nothing is rewritten, merge message included. A ref git refuses to delete fails the drop. A foreign branch is co-located only with another foreign branch. Dropping it refuses while an own branch is stacked on its tip, deletes the ref only at the tip it was vetted at, and clears its foreign mark (Spec 025). |
+| Inner/stacked woven (tip inside another branch's section) | Delete only the ref; the outer branch keeps every commit and nothing is rewritten. Use the sibling-keeping messages with the outer branch as the sibling. A foreign ref inside a foreign branch's merged tip is one too (Spec 025). |
 | Inner/stacked non-woven (tip on the first-parent line) | Follow the non-woven rule: its owned commits leave the integration line and the branches stacked on it are rewritten. |
 
 Confirmation and success must both state how much is removed, so `-y` users
@@ -124,4 +124,8 @@ git-loom drop zz -y       # discard all tracked and untracked changes
 ```
 
 Dropping a woven branch removes its owned commits and merge entry; dropping a
-co-located branch removes only that ref and transfers section ownership.
+co-located branch removes only that ref and transfers section ownership. A
+foreign branch is refused while it, or a merged tip it moved off, holds
+commits no remote branch holds, and while an own branch is stacked on a
+section it takes out; its ref is deleted only while still at the tip vetted
+(Spec 025).

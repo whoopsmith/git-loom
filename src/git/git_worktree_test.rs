@@ -317,3 +317,23 @@ fn a_branch_bisecting_elsewhere_counts_as_checked_out() {
     git::run_git(&wt, &["symbolic-ref", "-q", "HEAD"]).unwrap_err();
     assert_checked_out_at(&t, &newbase, "feature", &wt);
 }
+
+/// A branch a rebase or a bisect elsewhere started from is not deleted:
+/// finishing there would write it back.
+#[test]
+fn a_branch_rebasing_or_bisecting_elsewhere_is_not_deleted() {
+    let (t, _) = setup_weave_repo();
+    let feature = t.get_branch_target("feature").to_string();
+    t.create_branch_at("other", &feature);
+    let rebasing = add_worktree(&t, "wt-rebasing", &[], "feature");
+    git::run_git(&rebasing, &["-c", BREAK_FIRST, "rebase", "-i", "HEAD~1"]).unwrap();
+    let bisecting = add_worktree(&t, "wt-bisecting", &[], "other");
+    git::run_git(&bisecting, &["bisect", "start"]).unwrap();
+    git::run_git(&bisecting, &["switch", "-q", "--detach", "HEAD~1"]).unwrap();
+
+    for branch in ["feature", "other"] {
+        let tip = t.get_branch_target(branch).to_string();
+        git::branch_delete_at(&t.workdir(), branch, &tip).unwrap_err();
+        assert!(t.branch_exists(branch));
+    }
+}

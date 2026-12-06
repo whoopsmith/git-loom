@@ -16,6 +16,7 @@ Set them with `git config <setting> <value>`.
 | `loom.tuiLayout` | `side-by-side`, `stacked` | `side-by-side` | How `git loom tui` arranges its panes; the last layout saved by `Ctrl-L` |
 | `loom.guiLayout` | `side-by-side`, `stacked` | `side-by-side` | How `git loom gui` arranges its panes; the last layout saved by `Ctrl-L` |
 | `loom.changeId` | `true`, `false` | `true` | Add a `Change-Id` trailer to the commits loom creates |
+| `branch.<name>.loomForeign` | `true`, `false` | unset | Mark a branch foreign: never rewritten or pushed |
 
 ### `loom.remoteType`
 
@@ -92,6 +93,10 @@ Gerrit's own settings are honored: `gerrit.createChangeId false` also turns it o
 
 > [!NOTE]
 > When you write the message in your editor, loom adds the trailer by amending the commit afterwards. That amend uses your git config, not options passed after `--`: a commit signed with a forwarded `-S` loses its signature. Use `commit.gpgsign`, or `-m`.
+
+### `branch.<name>.loomForeign`
+
+[`merge --foreign`](commands/merge.md#foreign-branches) sets it and [`unmerge`](commands/unmerge.md) clears it. Every worktree shares it, so one whose integration branch still weaves the branch keeps it set.
 
 ## Environment Variables
 
