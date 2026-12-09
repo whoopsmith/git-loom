@@ -245,6 +245,12 @@ pub fn abort_cmd(workdir: &Path, git_dir: &Path) -> Result<()> {
         return abort_without_state(workdir, git_dir);
     };
 
+    // An update that landed, with no rebase left to abort, has nothing to
+    // restore it from (Spec 014).
+    if state.command == Resumable::Update && !git::rebase_is_in_progress(git_dir) {
+        crate::update::refuse_landed_abort(workdir, &state.context)?;
+    }
+
     // A failed abort leaves the rebase running: rolling back on top of it
     // (`reset --hard`, branch deletions) would make the mess worse, and the
     // state file is the only record of what to undo — so keep both and stop.
