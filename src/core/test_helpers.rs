@@ -1217,6 +1217,7 @@ pub fn status_graph_in(info: RepoInfo, cwd_prefix: &str) -> status_json::StatusG
         &graph::build_sections(info),
         &branch,
         &stacks,
+        &Default::default(),
         &ids,
         cwd_prefix,
         &Default::default(),

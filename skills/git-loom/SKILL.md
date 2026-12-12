@@ -83,6 +83,10 @@ The `graph` fields:
   push includes it, unless it is foreign: the push stops there. Each group's
   `commits[]` already excludes what the branch below owns. `stacked_on_hidden: true` means the branch below is hidden:
   `push` refuses this group, and `stacked_on` is `null` unless `status -a`.
+- `merge_index` — the group's merge among the integration line's merges, 0
+  for the newest, or `null` when it has none of its own. Foreign merges sit
+  below own ones; a foreign group with a lower index than an own one predates
+  that rule.
 - `commits[]` — newest first, with `id`, `hash`, `oid`, `subject`,
   `change_id`, and `files[]` under `-f`.
 - `local_changes.files[]` — `state` is `conflicted`, `tracked` or `untracked`;

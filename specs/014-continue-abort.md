@@ -535,9 +535,15 @@ everything else.
 ```json
 {
   "branch_name": "<local branch merged>",
-  "replayed": false
+  "replayed": false,
+  "below": false
 }
 ```
+
+`below` marks a foreign merge made below the own merges by a rebase (Spec 025,
+Merge order): it has landed once no rebase is left and HEAD holds the branch's
+tip but is no longer the pre-merge HEAD, rather than when HEAD is a merge whose
+first parent is that HEAD.
 
 The state is saved, and synced to disk, before the merge, not on a pause
 (Spec 005): the rollback holds the pre-merge HEAD (`reset_hard_to`), the

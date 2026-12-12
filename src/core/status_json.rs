@@ -72,6 +72,10 @@ pub struct BranchGroup {
     /// The branch below is hidden by `loom.hideBranchPattern`, so `push`
     /// refuses this group (spec 011).
     pub stacked_on_hidden: bool,
+    /// Its merge's place among the merges of the integration branch's
+    /// first-parent line, 0 for the newest; null when no merge there has its
+    /// tip as a parent, as for a branch reached through the one stacked on it.
+    pub merge_index: Option<usize>,
     pub commits: Vec<Commit>,
 }
 
@@ -145,12 +149,15 @@ pub struct StackEdge {
 /// branch name and must be computed before hiding, which cuts the edge to a
 /// hidden branch it has to report.
 ///
+/// `merges` numbers each merged tip as [`BranchGroup::merge_index`] does.
+///
 /// Panics if `sections` has no upstream: [`graph::build_sections`] always
 /// emits one.
 pub fn build(
     sections: &[Section],
     integration_branch: &str,
     stacks: &HashMap<String, StackEdge>,
+    merges: &HashMap<git2::Oid, usize>,
     ids: &IdAllocator,
     cwd_prefix: &str,
     foreign: &HashSet<String>,
@@ -172,7 +179,12 @@ pub fn build(
                     .map(|f| working_file(f, ids, cwd_prefix))
                     .collect();
             }
-            Section::Branch { names, commits, .. } => {
+            Section::Branch {
+                names,
+                commits,
+                tip,
+                ..
+            } => {
                 // Co-located names share one edge, so the first answers.
                 let edge = names
                     .first()
@@ -186,6 +198,7 @@ pub fn build(
                         .collect(),
                     stacked_on: edge.below,
                     stacked_on_hidden: edge.below_hidden,
+                    merge_index: merges.get(tip).copied(),
                     commits: commits.iter().map(|c| commit(c, ids, cwd_prefix)).collect(),
                 });
             }

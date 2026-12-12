@@ -39,6 +39,8 @@ The merge is one transaction: your staged and unstaged changes are set aside, th
 - never pushes it: [`push`](push.md) leaves it out, and a branch of yours stacked on it targets its pull request;
 - follows its remote branch on [`update`](update.md), moving the local branch with it.
 
+A foreign branch is merged below every branch of yours, which loom rebuilds on top of it. A conflict between the colleague's changes and yours then comes up in your merge, and you resolve it in your work. A conflict pauses the merge: `loom continue` finishes it and `loom abort` returns to before it. A branch of yours that leaves a foreign branch's tip, by `restack` or `unmerge`, gives the foreign branch its own merge back, below yours.
+
 To build on it, stack a branch of yours on its tip with [`branch <name> --on <foreign>`](branch.md). Merge a colleague's stacked pull requests with `--foreign` lowest first: a local branch of a lower one created after an upper one is merged reads as yours, and every command refuses until you delete it, unmerge the upper one and merge both, lowest first. A colleague's branch built on one of your branches, woven already or brought in by the merge, is refused. So is a plain `merge` of a branch of yours with a foreign branch merged into it, since nothing could take it out again. [`unmerge`](unmerge.md) clears the mark, and so does `loom abort` of the merge that set it.
 
 ## Examples

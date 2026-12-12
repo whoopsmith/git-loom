@@ -23,6 +23,11 @@ pub fn run(
     // Before hiding: it cuts the edge to a hidden branch, which `push` still
     // walks and refuses.
     let stacks = agent_mode::enabled().then(|| stack_edges(&repo, &info, show_all));
+    let merges = if agent_mode::enabled() {
+        merge_indexes(&repo, info.upstream.merge_base_oid)
+    } else {
+        HashMap::new()
+    };
 
     if !show_all {
         hidden::apply_hidden_branches(&repo, &mut info);
@@ -49,6 +54,7 @@ pub fn run(
             &sections,
             &branch_name,
             &stacks,
+            &merges,
             &ids,
             &opts.cwd_prefix,
             &opts.foreign,
@@ -57,6 +63,25 @@ pub fn run(
 
     msg::human(graph::render_sections(&sections, &ids, &opts));
     Ok(())
+}
+
+/// Each tip a merge on HEAD's first-parent line brings in, numbered by that
+/// merge from 0 at the newest (Spec 025). Best-effort: a walk that fails
+/// leaves the rest unnumbered.
+fn merge_indexes(repo: &git2::Repository, base: git2::Oid) -> HashMap<git2::Oid, usize> {
+    let mut merges = HashMap::new();
+    let mut index = 0;
+    let mut commit = repo.head().and_then(|h| h.peel_to_commit()).ok();
+    while let Some(current) = commit.filter(|c| c.id() != base) {
+        if current.parent_count() > 1 {
+            for parent in current.parent_ids().skip(1) {
+                merges.entry(parent).or_insert(index);
+            }
+            index += 1;
+        }
+        commit = current.parent(0).ok();
+    }
+    merges
 }
 
 /// Every branch's edge to the one below, with a hidden one flagged, and named

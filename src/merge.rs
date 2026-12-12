@@ -10,6 +10,7 @@ use crate::core::foreign::boundary::{Boundary, Scope};
 use crate::core::msg;
 use crate::core::repo;
 use crate::core::transaction::{self, LoomState, Resumable, Rollback};
+use crate::core::weave::{self, RebaseOutcome, Weave};
 use crate::git::{self, MergeOutcome};
 
 #[derive(Serialize, Deserialize)]
@@ -18,6 +19,9 @@ struct MergeContext {
     /// The set-aside work is back over the merge; what is left is the user's.
     #[serde(default)]
     replayed: bool,
+    /// Merged below the own merges by a rebase that rebuilt them (Spec 025).
+    #[serde(default)]
+    below: bool,
 }
 
 /// Merge an existing branch into the integration branch.
@@ -85,6 +89,12 @@ pub fn run_as(branch: Option<String>, all: bool, foreign: bool) -> Result<()> {
             boundary.check_merge(&repo, None, tip)?;
         }
     }
+    // Planned before anything changes: a weave loom refuses fails it here.
+    let below = if foreign {
+        below_own_merges(&repo, &info, &branch_name)?
+    } else {
+        None
+    };
 
     // Remote branches need a local tracking branch before they can be merged.
     let created = repo.find_branch(&branch_name, BranchType::Local).is_err();
@@ -109,7 +119,15 @@ pub fn run_as(branch: Option<String>, all: bool, foreign: bool) -> Result<()> {
     // The merge is one transaction (Spec 005): the uncommitted work is saved in
     // the state and set aside, and `loom abort` returns to exactly where it
     // started, whatever happened in between.
-    let state = match begin(&repo, workdir, &git_dir, &local_name, created, marked) {
+    let state = match begin(
+        &repo,
+        workdir,
+        &git_dir,
+        &local_name,
+        created,
+        marked,
+        below.is_some(),
+    ) {
         Ok(state) => state,
         Err(e) => {
             if created {
@@ -126,8 +144,15 @@ pub fn run_as(branch: Option<String>, all: bool, foreign: bool) -> Result<()> {
     };
 
     // Merge the branch into integration (--no-ff) so it appears in the topology
-    let outcome = match crate::git::merge_no_ff(workdir, &git_dir, &local_name) {
+    let merged = match &below {
+        None => crate::git::merge_no_ff(workdir, &git_dir, &local_name),
+        Some(plan) => rebuild(workdir, plan),
+    };
+    let outcome = match merged {
         Ok(outcome) => outcome,
+        // A rebase whose abort failed is still running: `loom abort` ends it
+        // before the rollback.
+        Err(e) if !git::rebase_is_over(workdir) => return Err(e),
         Err(e) => {
             // Refused with HEAD where it was: the rollback puts the work back
             // as it was, staging included, and takes the tracking branch.
@@ -150,10 +175,11 @@ pub fn run_as(branch: Option<String>, all: bool, foreign: bool) -> Result<()> {
             {
                 // `git merge --abort` would show a clean tree, the work being in
                 // the state alone.
-                msg::warn(
+                let git_op = if below.is_some() { "rebase" } else { "merge" };
+                msg::warn(&format!(
                     "Your uncommitted changes are set aside until the merge is done\n\
-                     `loom abort`, not `git merge --abort`, brings them back",
-                );
+                     `loom abort`, not `git {git_op} --abort`, brings them back"
+                ));
             }
             transaction::warn_paused(workdir, Resumable::Merge);
         }
@@ -176,6 +202,7 @@ fn begin(
     local_name: &str,
     created: bool,
     marked: bool,
+    below: bool,
 ) -> Result<LoomState> {
     let state = LoomState {
         command: Resumable::Merge,
@@ -198,6 +225,7 @@ fn begin(
         context: serde_json::to_value(MergeContext {
             branch_name: local_name.to_string(),
             replayed: false,
+            below,
         })?,
         protect: Vec::new(),
         targets: Vec::new(),
@@ -233,6 +261,49 @@ fn begin(
     Ok(state)
 }
 
+/// The rewrite that merges a foreign branch below the own merges.
+struct BelowOwn {
+    base: String,
+    todo: String,
+}
+
+/// The rewrite that merges foreign `branch` right below the lowest own merge,
+/// rebuilding the own merges above it, or `None` without an own merge
+/// (Spec 025).
+fn below_own_merges(
+    repo: &Repository,
+    info: &repo::RepoInfo,
+    branch: &str,
+) -> Result<Option<BelowOwn>> {
+    let mut graph = Weave::from_repo_with_info(repo, info)?;
+    if graph.foreign_merge_slot().is_none() {
+        return Ok(None);
+    }
+    let local = if repo.find_branch(branch, BranchType::Local).is_ok() {
+        branch.to_string()
+    } else {
+        repo::upstream_local_branch(branch)
+    };
+    let tip = repo.revparse_single(branch)?.peel_to_commit()?.id();
+    graph.add_foreign_merge(repo, &local, tip)?;
+    Ok(Some(BelowOwn {
+        base: graph.base_oid.to_string(),
+        todo: graph.to_todo(),
+    }))
+}
+
+/// Run `plan`'s rebase over the cleaned tree. A conflict pauses it, as a
+/// merge's does; a rebase that failed otherwise is aborted, so the caller's
+/// rollback finds HEAD where it was.
+fn rebuild(workdir: &Path, plan: &BelowOwn) -> Result<MergeOutcome> {
+    match weave::run_rebase(workdir, Some(&plan.base), &plan.todo) {
+        Ok(RebaseOutcome::Completed) => Ok(MergeOutcome::Completed),
+        Ok(RebaseOutcome::Stopped | RebaseOutcome::Paused) => Ok(MergeOutcome::Stopped),
+        Err(e) if git::rebase_never_started(&e) => Err(e),
+        Err(e) => Err(git::rebase_abort_then_cleanup(workdir, e, || {})),
+    }
+}
+
 /// Put the set-aside work back over the landed merge, three-way. `Ok(true)`:
 /// the merge is done; `Ok(false)`: paused on conflicts with that work, for the
 /// user to resolve, and the state says so.
@@ -248,9 +319,16 @@ fn land(workdir: &Path, git_dir: &Path, state: &LoomState) -> Result<bool> {
         return Ok(true);
     }
     // A merge the user aborted or rewound with git is not one to report done.
-    let landed = git::rev_parse(workdir, "HEAD^2").is_ok()
-        && git::rev_parse(workdir, "HEAD^1").ok().as_deref()
-            == Some(state.rollback.reset_hard_to.as_str());
+    let landed = if ctx.below {
+        git::rebase_is_over(workdir)
+            && git::reaches_from_head(workdir, &ctx.branch_name)
+            && git::rev_parse(workdir, "HEAD").ok().as_deref()
+                != Some(state.rollback.reset_hard_to.as_str())
+    } else {
+        git::rev_parse(workdir, "HEAD^2").is_ok()
+            && git::rev_parse(workdir, "HEAD^1").ok().as_deref()
+                == Some(state.rollback.reset_hard_to.as_str())
+    };
     if !landed {
         bail!(
             "The merge of `{}` is no longer at HEAD\n\

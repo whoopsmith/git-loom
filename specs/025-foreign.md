@@ -10,7 +10,7 @@ A foreign branch is someone else's (a colleague's open pull request). Its local 
 git-loom merge --foreign [branch]
 ```
 
-`--foreign` merges `[branch]` as Spec 005's `merge` does (a remote branch gets its local tracking branch first, `--all` and the picker included), and marks it foreign. A branch that has landed on the integration branch's upstream (see [Update](#update)) is refused before anything changes, as `update` would drop it at once: `Branch `<branch>` has already landed on `<upstream>``, ``Run `loom update` instead of merging it``. Every other command takes no new argument; `branch <new> --on <foreign>` stacks an own branch on it (see [Stacking](#stacking-own-branches)).
+`--foreign` merges `[branch]` as Spec 005's `merge` does (a remote branch gets its local tracking branch first, `--all` and the picker included), below every own merge (see [Merge order](#merge-order)), and marks it foreign. A branch that has landed on the integration branch's upstream (see [Update](#update)) is refused before anything changes, as `update` would drop it at once: `Branch `<branch>` has already landed on `<upstream>``, ``Run `loom update` instead of merging it``. Every other command takes no new argument; `branch <new> --on <foreign>` stacks an own branch on it (see [Stacking](#stacking-own-branches)).
 
 ## Marking
 
@@ -68,14 +68,26 @@ An own branch may be stacked on a foreign branch's tip, as on any layer (Spec 01
 | --- | --- |
 | Boundary | Walking an own section's first parents from its tip, the first commit a woven foreign branch's local tip holds that the upstream lacks, or a pinned tip, ends the section; a remote-tracking tip never does. That commit is the pinned tip; the own section holds only the commits above it. |
 | Serialization | The own section is `reset <pinned-tip-sha>` (a raw hash, no label), then its own picks, `label` and `update-ref` lines for own refs only. The pinned section still emits nothing. |
-| Merge | The stack is merged once, at its top (Spec 004's model): the foreign branch is reached through the own section and keeps no merge of its own. `commit -b <new>` turns the foreign merge into the own branch's (a new merge message), as Spec 004's co-located split does. A weave built by hand with both merges keeps both. |
+| Merge | The stack is merged once, at its top (Spec 004's model): the foreign branch is reached through the own section and keeps no merge of its own. `commit -b <new>` turns the foreign merge into the own branch's (a new merge message), as Spec 004's co-located split does, placed as [Merge order](#merge-order) says. A weave built by hand with both merges keeps both. |
 | Unmerge | `unmerge <foreign>`, or of an own branch at its tip, with no foreign branch stacked above (see [Guards](#guards)), moves every own section stacked on a section it takes out, layers above included, onto the base in the same rebase: each resets to `onto` and replays its own commits there, its refs keeping their names and config. It confirms first in every mode, naming them: `<own…> is (are) stacked on these commits and moves (move) onto the base`; agent mode answers `needs_confirmation` (Spec 019); `-y` skips it. A replay that conflicts aborts the rebase and changes nothing, as `unmerge` always does. Success reports `Moved <own…> onto the base` before `Unmerged …`. |
-| Restack | `restack <own> --on <foreign>` (or `--on` an own ref at its tip) gives the moved stack a section of its own on the pinned tip, the shape `branch --on` and `commit -b` produce: a merge of the foreign branch gives way to the stack's. `restack <own>` from a foreign tip resets that section to `onto`; a foreign branch then reached by nothing else gets a new merge of its own, right below the own branch's. The pinned section is never rewritten. An own ref at a foreign tip has no commit to move: `Branch `<own>` has no commits of its own to move`. |
-| Leaving | When the last own section on a foreign branch without a merge leaves (`unmerge`, `drop`, or its last commit dropped), its merge becomes the foreign branch's again, by hash. |
+| Restack | `restack <own> --on <foreign>` (or `--on` an own ref at its tip) gives the moved stack a section of its own on the pinned tip, the shape `branch --on` and `commit -b` produce: a merge of the foreign branch gives way to the stack's, placed as [Merge order](#merge-order) says. `restack <own>` from a foreign tip resets that section to `onto`; a foreign branch then reached by nothing else gets a new merge of its own, right below the lowest own merge. The pinned section is never rewritten. An own ref at a foreign tip has no commit to move: `Branch `<own>` has no commits of its own to move`. |
+| Leaving | When the last own section on a foreign branch without a merge leaves (`unmerge`, `drop`, or its last commit dropped), its merge becomes the foreign branch's again, by hash, moved right below the lowest own merge. |
 
 One merge per stack keeps the foreign tip an ancestor of HEAD through the own commits, draws the pair as one stack (`│├─`, Spec 001), and gives `push` the same downstack it walks for own stacks. A second merge of the foreign tip would add nothing to HEAD's content.
 
 The foreign ref and its commits are never rewritten: no `update-ref` names it and no pick replays its commits.
+
+## Merge order
+
+On the integration branch's first-parent line, every merge of a foreign branch sits below every own merge. A conflict between a colleague's branch and own work then surfaces while an own merge is rebuilt, and is resolved in own work. An own stack on a foreign tip is merged once at its top (see [Stacking](#stacking-own-branches)): that merge is own, and a foreign branch reached only through it has no merge to place.
+
+| Path | Placement |
+| --- | --- |
+| `merge --foreign` | With an own merge woven, the new merge goes right below the lowest one, above every foreign merge, in one rebase that rebuilds the merges above it. Own refs keep their names, tracking config and commits. A conflict pauses the merge, as one at HEAD does (Spec 005): `loom continue` finishes it, `loom abort` returns to before it. Without an own merge, it merges at HEAD. |
+| An own merge taking over a foreign one (`commit -b`, `restack --on <foreign>`) | Right above the foreign merges that run up from the foreign one's place, so no loose commit loses content it was built on. |
+| A foreign branch's new merge (`restack <own>` off its tip, Leaving) | Right below the lowest own merge. |
+| `update` | Keeps the order: each merge is rebuilt in place, and a dropped foreign section's merge leaves from where it is. |
+| Order broken (an older loom, or by hand) | Neither refused nor reordered by other commands. Status JSON's `merge_index` shows it (see [Status](#status)). |
 
 ## Update
 
@@ -124,7 +136,7 @@ A foreign branch is never pushed and never a push target. Pushing an own branch 
 
 The foreign branch and the own branch stacked on it are drawn as one stack (Spec 001); status JSON reports the own group's `stacked_on` as the foreign group. The foreign marker is unchanged. A foreign branch whose ref moved on past a pin is listed at that pin's tip, as is an own ref there.
 
-`loom status` appends ` foreign` (dimmed) after the branch's remote indicator. Status JSON adds `"foreign": true|false` to every `branches[].names[]` entry (Spec 019); additive, schema stays 1.
+`loom status` appends ` foreign` (dimmed) after the branch's remote indicator. Status JSON adds `"foreign": true|false` to every `branches[].names[]` entry, and `merge_index` to every `branches[]` group: its merge's place among the first-parent merges, 0 for the newest, or `null` without a merge of its own (Spec 019). A foreign group whose `merge_index` is lower than an own group's breaks [Merge order](#merge-order). Both are additive; schema stays 1.
 
 The TUI and GUI offer no foreign branch or commit as a place to fold, move or commit to (Specs 020, 024).
 

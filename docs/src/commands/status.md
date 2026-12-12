@@ -140,6 +140,7 @@ With [`--agent`](agent.md#agent-mode), the tree goes to stderr and stdout gets t
 | `branches[]` | In display order. `names[]` lists branches sharing one tip. |
 | `stacked_on` | The branch below in a stack, or `null` |
 | `stacked_on_hidden` | The branch below is hidden: `push` refuses this branch |
+| `merge_index` | The branch's merge among the integration branch's merges, 0 for the newest, or `null` if it has none of its own. A [foreign](merge.md#foreign-branches) branch with a lower index than one of yours was merged above it by an older loom |
 | `remote` | `synced`, `different`, `gone`, or `null` if never pushed |
 | `commits[]` | Newest first; each branch lists only its own commits |
 | `state` | `conflicted`, `tracked` or `untracked`; `index` and `worktree` hold the `XY` status code |

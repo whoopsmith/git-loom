@@ -194,6 +194,7 @@ same order (Spec 001), same short IDs — so an agent never parses glyphs:
   "branches": [
     {"names": [{"id":"fu","name":"feature-ui","remote":null,"foreign":false}],
      "stacked_on": "feature-api", "stacked_on_hidden": false,
+     "merge_index": 0,
      "commits": [
        {"id":"dog","hash":"9c1d044","oid":"9c1d0448…",
         "subject":"feat(ui): render the settings panel","change_id":"I9c1d…",
@@ -201,6 +202,7 @@ same order (Spec 001), same short IDs — so an agent never parses glyphs:
      ]},
     {"names": [{"id":"fa","name":"feature-api","remote":"synced","foreign":false}],
      "stacked_on": null, "stacked_on_hidden": false,
+     "merge_index": null,
      "commits": [{"id":"pop","hash":"1a2b3c4","oid":"1a2b3c4d…",
                   "subject":"feat(api): add the settings endpoint",
                   "change_id":"I1a2b…","files":[]}]}
@@ -234,6 +236,11 @@ same order (Spec 001), same short IDs — so an agent never parses glyphs:
   change was merged or abandoned (Spec 001).
 - `foreign` is `true` for a foreign branch, which no command rewrites,
   targets or pushes (Spec 025).
+- `merge_index` numbers the merges of the integration branch's first-parent
+  line from 0 at the newest, and names the one whose parent is the group's tip.
+  It is `null` when none is, as for a branch reached through the group stacked
+  on it. Render order is not merge order: this field is (Spec 025, Merge
+  order).
 - `state` on a working-tree file is `conflicted`, `tracked` or `untracked`:
   the three groups the local-changes section renders, already classified.
   `index` and `worktree` carry the raw `XY` characters alongside.

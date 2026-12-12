@@ -865,7 +865,8 @@ git -C "$WORK" add theirs1.txt
 gl_capture continue
 assert_exit_ok "$CODE" "foreign_merge_continue_ok"
 assert_no_state_file "foreign_merge_continue_state_gone"
-assert_eq "$(git -C "$WORK" rev-parse HEAD^2)" "$THEIRS_TIP" "foreign_merge_continue_merged"
+# Below g-own's merge, under the loose commit that conflicted on replay.
+assert_eq "$(git -C "$WORK" rev-parse HEAD~2^2)" "$THEIRS_TIP" "foreign_merge_continue_merged"
 assert_eq "$(git -C "$WORK" config --bool branch.x-theirs.loomForeign)" "true" "foreign_merge_continue_marked"
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -1469,5 +1470,90 @@ gl_capture push x-theirs
 assert_exit_fail "$CODE" "upstream_default_push_to_foreign_refused"
 assert_contains "$OUT" "is foreign branch mate's remote branch" "upstream_default_push_to_foreign_msg"
 assert_eq "$(git -C "$TMPROOT/remote.git" rev-parse x-theirs)" "$THEIRS_TIP" "upstream_default_push_to_foreign_untouched"
+
+# ══════════════════════════════════════════════════════════════════════════════
+# FOREIGN MERGES BELOW OWN ONES
+# ══════════════════════════════════════════════════════════════════════════════
+
+# The branch each first-parent merge brings in, newest first.
+merge_order() {
+    git -C "$WORK" log --first-parent --merges --format=%s "$(git -C "$WORK" merge-base HEAD @{u})..HEAD" \
+        | sed -E "s/^Merge (branch )?'?([^' ]+).*/\2/" | tr '\n' ' '
+}
+
+describe "merge --foreign goes below every own merge and above the foreign ones"
+setup_foreign
+write_file own2.txt "own two"
+gl commit -b h-own -m "Own two" own2.txt > /dev/null 2>&1
+git -C "$WORK" push -q -u origin h-own
+gl merge --foreign origin/x-theirs > /dev/null 2>&1
+git -C "$OTHER" checkout -q -b z-theirs "origin/$BASE_BRANCH"
+commit_file_in "$OTHER" "Second theirs" "second.txt"
+git -C "$OTHER" push -q -u origin z-theirs
+git -C "$WORK" fetch -q origin
+own_tips="$(branch_oid g-own) $(branch_oid h-own)"
+change_id=$(git -C "$WORK" log -1 --format='%(trailers:key=Change-Id,valueonly)' h-own)
+before=$(git -C "$WORK" rev-parse HEAD)
+gl_capture merge --foreign origin/z-theirs
+assert_exit_ok "$CODE" "below_merge_ok"
+assert_no_state_file "below_merge_state_gone"
+assert_eq "$(merge_order)" "h-own g-own z-theirs x-theirs " "below_merge_order"
+assert_eq "$(branch_oid g-own) $(branch_oid h-own)" "$own_tips" "below_merge_own_refs_kept"
+assert_ne "$change_id" "" "below_merge_change_id_present"
+assert_eq "$(git -C "$WORK" log -1 --format='%(trailers:key=Change-Id,valueonly)' h-own)" "$change_id" "below_merge_change_id_kept"
+assert_eq "$(git -C "$WORK" config branch.h-own.merge)" "refs/heads/h-own" "below_merge_tracking_kept"
+assert_eq "$(git -C "$WORK" config --bool branch.z-theirs.loomForeign)" "true" "below_merge_marked"
+assert_eq "$(git -C "$WORK" diff --name-only "$before" HEAD | tr '\n' ' ')" "second.txt " "below_merge_tree"
+gl_capture_json status --agent
+assert_contains "$(json_line)" '"name":"h-own","remote":"synced","foreign":false}],"stacked_on":null,"stacked_on_hidden":false,"merge_index":0' "below_merge_index_own"
+assert_contains "$(json_line)" '"name":"x-theirs","remote":"synced","foreign":true}],"stacked_on":null,"stacked_on_hidden":false,"merge_index":3' "below_merge_index_foreign"
+
+describe "commit -b onto a foreign tip lifts its merge above the foreign merges"
+gl branch y-mine --on x-theirs > /dev/null 2>&1
+write_file mine1.txt "mine one"
+gl_capture commit -b y-mine -m "Mine one" mine1.txt
+assert_exit_ok "$CODE" "below_split_ok"
+assert_eq "$(merge_order)" "h-own g-own y-mine z-theirs " "below_split_order"
+
+describe "update keeps foreign merges below own ones, and after one lands"
+upstream_commit "Upstream two" "up2.txt"
+gl_capture update --yes
+assert_exit_ok "$CODE" "below_update_ok"
+assert_eq "$(merge_order)" "h-own g-own y-mine z-theirs " "below_update_order"
+git -C "$OTHER" checkout -q "$BASE_BRANCH"
+git -C "$OTHER" pull -q --ff-only
+git -C "$OTHER" merge -q --no-ff --no-edit origin/z-theirs
+git -C "$OTHER" push -q origin "$BASE_BRANCH"
+gl_capture update --yes
+assert_exit_ok "$CODE" "below_update_landed_ok"
+assert_eq "$(merge_order)" "h-own g-own y-mine " "below_update_landed_order"
+assert_eq "$(git -C "$WORK" rev-parse y-mine~1)" "$THEIRS_TIP" "below_update_landed_stack_kept"
+
+# An integration branch an older loom built: x-theirs merged above g-own.
+setup_old_order() {
+    setup_foreign
+    git -C "$WORK" branch -q --track x-theirs origin/x-theirs
+    git -C "$WORK" config branch.x-theirs.loomForeign true
+    git -C "$WORK" merge -q --no-ff x-theirs -m "Merge x-theirs"
+    gl branch y-mine --on x-theirs > /dev/null 2>&1
+    write_file mine1.txt "mine one"
+    gl commit -b y-mine -m "Mine one" mine1.txt > /dev/null 2>&1
+}
+
+describe "restack off a foreign tip merges the foreign branch below every own merge"
+setup_old_order
+assert_eq "$(merge_order)" "y-mine g-own " "below_restack_setup"
+gl_capture restack y-mine
+assert_exit_ok "$CODE" "below_restack_ok"
+assert_eq "$(merge_order)" "y-mine g-own x-theirs " "below_restack_order"
+assert_eq "$(branch_oid x-theirs)" "$THEIRS_TIP" "below_restack_foreign_untouched"
+
+describe "unmerge of the own branch on a foreign tip moves its merge below every own merge"
+setup_old_order
+gl_capture unmerge y-mine
+assert_exit_ok "$CODE" "below_unmerge_ok"
+assert_eq "$(merge_order)" "g-own x-theirs " "below_unmerge_order"
+git -C "$WORK" merge-base --is-ancestor "$THEIRS_TIP" HEAD
+assert_exit_ok $? "below_unmerge_foreign_woven"
 
 pass

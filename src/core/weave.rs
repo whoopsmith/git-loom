@@ -951,6 +951,18 @@ impl Weave {
                 *original_oid = None;
             }
         }
+
+        // A foreign merge turned own rises above the foreign merges over it.
+        if self.branch_sections[idx].pinned_tip.is_some()
+            && let Some(at) = self
+                .integration_line
+                .iter()
+                .position(|e| matches!(e, IntegrationEntry::Merge { label, .. } if label == name))
+        {
+            let to = self.above_foreign_merges(at) - 1;
+            let merge = self.integration_line.remove(at);
+            self.integration_line.insert(to, merge);
+        }
     }
 
     /// Give own ref `name`, at a pinned tip with no commit of its own, its
@@ -1286,6 +1298,53 @@ impl Weave {
         self.integration_line.insert(idx, entry);
     }
 
+    /// Weave foreign branch `name` at `tip` with a new merge, right below the
+    /// lowest own merge, else as [`Self::add_merge`] places it (Spec 025).
+    pub fn add_foreign_merge(&mut self, repo: &Repository, name: &str, tip: Oid) -> Result<()> {
+        let stops = [self.base_oid, self.foreign.integration.upstream];
+        self.branch_sections.push(BranchSection {
+            reset_target: ONTO_LABEL.to_string(),
+            commits: boundary::pinned_section_commits(repo, tip, &stops)?,
+            label: name.to_string(),
+            branch_names: vec![name.to_string()],
+            pinned_tip: Some(tip),
+            parked: Vec::new(),
+        });
+        let slot = self.foreign_merge_slot();
+        self.add_merge(name.to_string(), None, slot);
+        Ok(())
+    }
+
+    /// Where a foreign branch's merge goes: right below the lowest own merge,
+    /// so every foreign merge sits below every own one (Spec 025). `None`
+    /// without an own merge.
+    pub fn foreign_merge_slot(&self) -> Option<usize> {
+        self.integration_line
+            .iter()
+            .position(|e| matches!(e, IntegrationEntry::Merge { .. }) && !self.is_foreign_merge(e))
+    }
+
+    /// Whether `entry` merges a pinned section.
+    fn is_foreign_merge(&self, entry: &IntegrationEntry) -> bool {
+        matches!(entry, IntegrationEntry::Merge { label, .. }
+            if self.branch_sections.iter().any(|s| s.label == *label && s.pinned_tip.is_some()))
+    }
+
+    /// The index right above the foreign merges that run up from just above
+    /// `at`: an own merge moved there stays above them, and above no loose
+    /// commit it was below (Spec 025).
+    fn above_foreign_merges(&self, at: usize) -> usize {
+        let mut i = at + 1;
+        while self
+            .integration_line
+            .get(i)
+            .is_some_and(|e| self.is_foreign_merge(e))
+        {
+            i += 1;
+        }
+        i
+    }
+
     /// Weave a non-woven branch into the integration line: the integration-line
     /// picks up to and including the branch tip become a new branch section, and a
     /// merge entry is added for it as high as the loose picks allow: every pick
@@ -1391,10 +1450,10 @@ impl Weave {
         let src_label = self.branch_sections[src].label.clone();
         let mut src_merge = self.merge_index(&src_label)?;
         // A foreign branch reached only through the whole moved section keeps
-        // a merge of its own, so it stays woven (Spec 025).
+        // a merge of its own, so it stays woven, below every own one (Spec 025).
         if start == 0 && src_base != ONTO_LABEL && self.pin_reached_only_by(&src_base, &src_label) {
             self.integration_line.insert(
-                src_merge,
+                self.foreign_merge_slot().unwrap_or(src_merge),
                 IntegrationEntry::Merge {
                     original_oid: None,
                     label: src_base.clone(),
@@ -1446,10 +1505,12 @@ impl Weave {
                 Some(lower)
             };
             // The foreign branch's own merge gives way to the stack's, as
-            // `commit -b` onto its tip does (Spec 025).
+            // `commit -b` onto its tip does, above the foreign merges over it
+            // (Spec 025).
             match (t_merge, lower) {
                 (Some(t_merge), lower) => {
-                    self.place_moved_merges(src_merge, t_merge, src_label, lower)
+                    let first = self.above_foreign_merges(t_merge).min(src_merge);
+                    self.place_moved_merges(src_merge, t_merge, first, src_label, lower)
                 }
                 (None, Some(lower)) => self.integration_line.insert(
                     src_merge,
@@ -1500,7 +1561,8 @@ impl Weave {
             };
         } else {
             let t_merge = self.merge_index(&t_label)?;
-            self.place_moved_merges(src_merge, t_merge, combined, lower);
+            let first = src_merge.min(t_merge);
+            self.place_moved_merges(src_merge, t_merge, first, combined, lower);
             if start == 0 {
                 self.branch_sections.remove(src);
             }
@@ -1525,12 +1587,14 @@ impl Weave {
     }
 
     /// Rebuild the merges of a stack moved from the section merged at
-    /// `src_merge` onto the one merged at `t_merge`: `combined` at the lower of
-    /// the two, and `lower`, what stayed behind, where it was.
+    /// `src_merge` onto the one merged at `t_merge`: `combined` in place of
+    /// entry `first`, or right below it when that entry stays, and `lower`,
+    /// what stayed behind, where it was.
     fn place_moved_merges(
         &mut self,
         src_merge: usize,
         t_merge: usize,
+        first: usize,
         combined: String,
         lower: Option<String>,
     ) {
@@ -1542,26 +1606,23 @@ impl Weave {
             _ => None,
         };
         let combined_oid = oid_of(src_merge).or(oid_of(t_merge));
-        let first = src_merge.min(t_merge);
         let old = std::mem::take(&mut self.integration_line);
         for (i, entry) in old.into_iter().enumerate() {
-            if i != src_merge && i != t_merge {
-                self.integration_line.push(entry);
-                continue;
-            }
             if i == first {
                 self.integration_line.push(IntegrationEntry::Merge {
                     original_oid: combined_oid,
                     label: combined.clone(),
                 });
             }
-            if i == src_merge
-                && let Some(label) = &lower
-            {
-                self.integration_line.push(IntegrationEntry::Merge {
-                    original_oid: None,
-                    label: label.clone(),
-                });
+            if i == src_merge {
+                if let Some(label) = &lower {
+                    self.integration_line.push(IntegrationEntry::Merge {
+                        original_oid: None,
+                        label: label.clone(),
+                    });
+                }
+            } else if i != t_merge {
+                self.integration_line.push(entry);
             }
         }
     }
@@ -1838,16 +1899,21 @@ impl Weave {
                 .iter()
                 .any(|s| s.reset_target == reset_target && s.label != label);
         if pinned_below && !reached {
-            for entry in &mut self.integration_line {
-                if let IntegrationEntry::Merge {
-                    label: l,
-                    original_oid,
-                } = entry
-                    && l == label
-                {
-                    *l = below.to_string();
-                    *original_oid = None;
-                }
+            // Below every own merge, like any foreign merge.
+            if let Some(at) = self
+                .integration_line
+                .iter()
+                .position(|e| matches!(e, IntegrationEntry::Merge { label: l, .. } if l == label))
+            {
+                self.integration_line.remove(at);
+                let to = self.foreign_merge_slot().map_or(at, |slot| slot.min(at));
+                self.integration_line.insert(
+                    to,
+                    IntegrationEntry::Merge {
+                        original_oid: None,
+                        label: below.to_string(),
+                    },
+                );
             }
         } else {
             self.integration_line
