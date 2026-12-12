@@ -1459,6 +1459,68 @@ impl Weave {
         Ok(())
     }
 
+    /// Own branches on sections stacked on pinned sections `labels`, layers
+    /// above included, bottom-up: dropping those sections moves them down to
+    /// the base (Spec 025).
+    pub fn own_stacked_on(&self, labels: &[String]) -> Vec<String> {
+        let mut reached = labels.to_vec();
+        let mut names: Vec<String> = Vec::new();
+        let mut i = 0;
+        while i < reached.len() {
+            let below = reached[i].clone();
+            for s in self
+                .branch_sections
+                .iter()
+                .filter(|s| s.reset_target == below)
+            {
+                if reached.contains(&s.label) {
+                    continue;
+                }
+                reached.push(s.label.clone());
+                for name in s
+                    .commits
+                    .iter()
+                    .flat_map(|c| &c.update_refs)
+                    .chain(&s.branch_names)
+                {
+                    if !names.contains(name) {
+                        names.push(name.clone());
+                    }
+                }
+            }
+            i += 1;
+        }
+        names
+    }
+
+    /// Foreign branches pinned above pinned sections `labels`, directly or
+    /// through others: their merges hold those sections' commits, so the
+    /// sections cannot leave (Spec 025).
+    pub fn foreign_stacked_on(&self, labels: &[String]) -> Vec<String> {
+        let tips: Vec<Oid> = self
+            .branch_sections
+            .iter()
+            .filter(|s| labels.contains(&s.label))
+            .filter_map(|s| s.pinned_tip)
+            .collect();
+        let mut names: Vec<String> = Vec::new();
+        for s in self.branch_sections.iter().filter(|s| {
+            s.pinned_tip.is_some()
+                && !labels.contains(&s.label)
+                && s.commits.iter().any(|c| tips.contains(&c.oid))
+        }) {
+            let name = s
+                .pinned_tip
+                .and_then(|tip| self.foreign.pin_at(tip))
+                .map(|p| p.owner.clone())
+                .unwrap_or_else(|| display_label(&s.label));
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        names
+    }
+
     /// Remove pinned section `label` and its merge, parking the own refs at
     /// its tip at the base: none of its commits are theirs (Spec 025).
     #[must_use]

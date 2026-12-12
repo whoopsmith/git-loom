@@ -222,6 +222,11 @@ _git-loom() {
                 '--all:Also show remote branches'
                 '--foreign:Merge as a foreign branch, never rewritten or pushed'
             ) ;;
+        unmerge)
+            flags=(
+                '-y:Skip the confirmation of branches moved off a foreign branch'
+                '--yes:Skip the confirmation of branches moved off a foreign branch'
+            ) ;;
         worktree)
             if [[ -z $nested ]]; then
                 subs=(

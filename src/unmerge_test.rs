@@ -19,7 +19,7 @@ fn unmerge_removes_branch_from_integration() {
 
     // Unmerge it
     test_repo
-        .in_dir(|| super::run(Some("feature-a".to_string())))
+        .in_dir(|| super::run(Some("feature-a".to_string()), false))
         .unwrap();
 
     // Branch ref should still exist
@@ -58,7 +58,7 @@ fn unmerge_conflict_aborts() {
     test_repo.stage_files(&["shared.txt"]);
     test_repo.commit_staged("Commit B");
 
-    let result = test_repo.in_dir(|| super::run(Some("feature-a".to_string())));
+    let result = test_repo.in_dir(|| super::run(Some("feature-a".to_string()), false));
 
     assert!(
         result.is_err(),
@@ -108,7 +108,7 @@ fn unmerge_names_the_co_located_branches_leaving_with_it() {
         let (tx, rx) = std::sync::mpsc::channel();
         let worker = std::thread::spawn(move || {
             ui::install(tx, ui::test_words);
-            let result = super::run(Some("feature-b".to_string()));
+            let result = super::run(Some("feature-b".to_string()), false);
             ui::uninstall();
             result
         });
@@ -173,7 +173,7 @@ fn a_picked_branch_taking_others_with_it_is_confirmed() {
         let (tx, rx) = std::sync::mpsc::channel();
         let worker = std::thread::spawn(move || {
             ui::install(tx, ui::test_words);
-            let result = super::run(None);
+            let result = super::run(None, false);
             ui::uninstall();
             result
         });
@@ -230,13 +230,13 @@ fn unmerge_refuses_a_stacked_branch_until_its_outer_one_is_out() {
 
     for name in ["lo", "lo2"] {
         let err = test_repo
-            .in_dir(|| super::run(Some(name.to_string())))
+            .in_dir(|| super::run(Some(name.to_string()), false))
             .unwrap_err();
         assert!(err.to_string().contains("stacked under `hi`"), "{err}");
     }
 
     test_repo
-        .in_dir(|| super::run(Some("hi".to_string())))
+        .in_dir(|| super::run(Some("hi".to_string()), false))
         .unwrap();
     let info = repo::gather_repo_info(&test_repo.repo, false, 1).unwrap();
     let mut names: Vec<&str> = info.branches.iter().map(|b| b.name.as_str()).collect();
@@ -264,7 +264,7 @@ fn the_picker_leaves_out_stacked_branches() {
         let (tx, rx) = std::sync::mpsc::channel();
         let worker = std::thread::spawn(move || {
             ui::install(tx, ui::test_words);
-            let result = super::run(None);
+            let result = super::run(None, false);
             ui::uninstall();
             result
         });
@@ -298,7 +298,7 @@ fn unmerge_non_woven_branch_errors() {
     let base_oid = test_repo.find_remote_branch_target("origin/main");
     test_repo.create_branch_at("feature-a", &base_oid.to_string());
 
-    let result = test_repo.in_dir(|| super::run(Some("feature-a".to_string())));
+    let result = test_repo.in_dir(|| super::run(Some("feature-a".to_string()), false));
 
     assert!(result.is_err());
 }
@@ -320,7 +320,7 @@ fn a_branch_picked_in_the_menu_is_not_confirmed_again() {
         let (tx, rx) = std::sync::mpsc::channel();
         let worker = std::thread::spawn(move || {
             ui::install(tx, ui::test_words);
-            let result = super::run(None);
+            let result = super::run(None, false);
             ui::uninstall();
             result
         });
@@ -355,16 +355,16 @@ fn unmerge_clears_the_foreign_mark() {
     test_repo.merge_no_ff("theirs");
 
     test_repo
-        .in_dir(|| super::run(Some("theirs".to_string())))
+        .in_dir(|| super::run(Some("theirs".to_string()), false))
         .unwrap();
 
     assert!(!crate::core::foreign::is_foreign(&test_repo.repo, "theirs"));
 }
 
-/// `unmerge a-mine`, an own ref at foreign `theirs`'s tip, leaves the
-/// foreign section `y-mine` is stacked on in place.
+/// `unmerge a-mine`, an own ref at foreign `theirs`'s tip, takes the
+/// foreign section out, and `y-mine` stacked on it moves to the base.
 #[test]
-fn unmerge_refuses_an_own_ref_at_a_foreign_tip_with_an_own_stack_on_it() {
+fn unmerge_of_an_own_ref_at_a_foreign_tip_moves_the_own_stack_on_it() {
     let test_repo = TestRepo::new_with_remote();
     let base = test_repo.find_remote_branch_target("origin/main");
     let theirs = test_repo.branch_with_commits("theirs", base, &["T1"]);
@@ -372,19 +372,152 @@ fn unmerge_refuses_an_own_ref_at_a_foreign_tip_with_an_own_stack_on_it() {
     test_repo.branch_with_commits("y-mine", theirs, &["Y1"]);
     crate::core::foreign::mark(&test_repo.workdir(), "theirs").unwrap();
     test_repo.merge_no_ff("y-mine");
+
+    test_repo
+        .in_dir(|| super::run(Some("a-mine".to_string()), true))
+        .unwrap();
+
+    let head = test_repo.head_oid();
+    let y_mine = test_repo.get_branch_target("y-mine");
+    assert!(!crate::core::repo::contains(&test_repo.repo, head, theirs).unwrap());
+    assert!(crate::core::repo::contains(&test_repo.repo, head, y_mine).unwrap());
+    assert_eq!(test_repo.find_commit(y_mine).parent_id(0).unwrap(), base);
+    assert!(!crate::core::foreign::is_foreign(&test_repo.repo, "theirs"));
+}
+
+/// Two own siblings on foreign `theirs` and a layer on one of them:
+///
+/// ```text
+/// base ── T1 (theirs) ─┬─ Y1 (y-mine) ── Z1 (z-mine)
+///                      └─ W1 (w-mine)
+/// ```
+#[test]
+fn unmerge_of_a_foreign_branch_moves_every_own_layer_on_it_to_the_base() {
+    let test_repo = TestRepo::new_with_remote();
+    let base = test_repo.find_remote_branch_target("origin/main");
+    let theirs = test_repo.branch_with_commits("theirs", base, &["T1"]);
+    let y1 = test_repo.branch_with_commits("y-mine", theirs, &["Y1"]);
+    test_repo.branch_with_commits("z-mine", y1, &["Z1"]);
+    test_repo.branch_with_commits("w-mine", theirs, &["W1"]);
+    crate::core::foreign::mark(&test_repo.workdir(), "theirs").unwrap();
+    test_repo.merge_no_ff("z-mine");
+    test_repo.merge_no_ff("w-mine");
+
+    test_repo
+        .in_dir(|| super::run(Some("theirs".to_string()), true))
+        .unwrap();
+
+    let head = test_repo.head_oid();
+    let tip = |name: &str| test_repo.get_branch_target(name);
+    let parent = |name: &str| test_repo.find_commit(tip(name)).parent_id(0).unwrap();
+    assert!(!crate::core::repo::contains(&test_repo.repo, head, theirs).unwrap());
+    assert_eq!(tip("theirs"), theirs);
+    assert_eq!(parent("y-mine"), base);
+    assert_eq!(parent("z-mine"), tip("y-mine"));
+    assert_eq!(parent("w-mine"), base);
+    for name in ["z-mine", "w-mine"] {
+        assert!(crate::core::repo::contains(&test_repo.repo, head, tip(name)).unwrap());
+    }
+    assert!(!crate::core::foreign::is_foreign(&test_repo.repo, "theirs"));
+}
+
+/// Y1 changes T1's file, so it cannot replay without T1: the unmerge rolls
+/// back and leaves the foreign branch woven and marked.
+#[test]
+fn unmerge_of_a_foreign_branch_whose_own_stack_conflicts_without_it_changes_nothing() {
+    let test_repo = TestRepo::new_with_remote();
+    let base = test_repo.find_remote_branch_target("origin/main");
+    let theirs = test_repo.branch_with_commits("theirs", base, &["T1"]);
+    test_repo.create_branch_at("y-mine", &theirs.to_string());
+    test_repo.switch_branch("y-mine");
+    let y1 = test_repo.commit("Y1", "T1.txt");
+    test_repo.switch_branch("integration");
+    crate::core::foreign::mark(&test_repo.workdir(), "theirs").unwrap();
+    test_repo.merge_no_ff("y-mine");
     let head = test_repo.head_oid();
 
     let err = test_repo
-        .in_dir(|| super::run(Some("a-mine".to_string())))
+        .in_dir(|| super::run(Some("theirs".to_string()), true))
+        .unwrap_err()
+        .to_string();
+
+    assert!(err.contains("conflicts"), "{err}");
+    assert_eq!(test_repo.head_oid(), head);
+    assert_eq!(test_repo.get_branch_target("y-mine"), y1);
+    assert!(crate::core::foreign::is_foreign(&test_repo.repo, "theirs"));
+    assert!(!crate::git::rebase_is_in_progress(test_repo.repo.path()));
+    assert!(
+        !test_repo
+            .repo
+            .path()
+            .join("loom")
+            .join("state.json")
+            .exists()
+    );
+}
+
+/// A colleague's stack with a second foreign branch on its middle one, and
+/// an own branch there too:
+///
+/// ```text
+/// base ── P0 (p0) ── P1 (p1) ─┬─ P4 (p4)
+///                             └─ M1 (mine)
+/// ```
+///
+/// `p4`'s merge holds P1, so `unmerge p1` is refused until `p4` is out.
+#[test]
+fn unmerge_of_a_foreign_branch_with_a_foreign_branch_stacked_on_it_is_refused() {
+    let test_repo = TestRepo::new_with_remote();
+    let base = test_repo.find_remote_branch_target("origin/main");
+    let p0 = test_repo.branch_with_commits("p0", base, &["P0"]);
+    let p1 = test_repo.branch_with_commits("p1", p0, &["P1"]);
+    test_repo.branch_with_commits("p4", p1, &["P4"]);
+    test_repo.branch_with_commits("mine", p1, &["M1"]);
+    for name in ["p0", "p1", "p4"] {
+        crate::core::foreign::mark(&test_repo.workdir(), name).unwrap();
+    }
+    test_repo.merge_no_ff("p0");
+    test_repo.merge_no_ff("mine");
+    test_repo.merge_no_ff("p4");
+    let refs = || -> Vec<(String, git2::Oid)> {
+        let mut refs: Vec<(String, git2::Oid)> = test_repo
+            .repo
+            .references()
+            .unwrap()
+            .map(|r| r.unwrap())
+            .filter_map(|r| Some((r.name().ok()?.to_string(), r.target()?)))
+            .collect();
+        refs.sort();
+        refs
+    };
+    let head = test_repo.head_oid();
+    let before = refs();
+
+    let err = test_repo
+        .in_dir(|| super::run(Some("p1".to_string()), true))
         .unwrap_err()
         .to_string();
 
     assert_eq!(
         err,
-        "Branch `a-mine` has `y-mine` stacked on it\nUnmerge `y-mine` first"
+        "Cannot unmerge `p1`: foreign branch `p4` is stacked on it\nUnmerge `p4` first"
     );
     assert_eq!(test_repo.head_oid(), head);
-    assert!(crate::core::foreign::is_foreign(&test_repo.repo, "theirs"));
+    assert_eq!(refs(), before);
+    for name in ["p0", "p1", "p4"] {
+        assert!(crate::core::foreign::is_foreign(&test_repo.repo, name));
+    }
+
+    for name in ["p4", "p1"] {
+        test_repo
+            .in_dir(|| super::run(Some(name.to_string()), true))
+            .unwrap();
+    }
+    let head = test_repo.head_oid();
+    let mine = test_repo.get_branch_target("mine");
+    assert!(!crate::core::repo::contains(&test_repo.repo, head, p1).unwrap());
+    assert!(crate::core::repo::contains(&test_repo.repo, head, mine).unwrap());
+    assert!(crate::core::foreign::is_foreign(&test_repo.repo, "p0"));
 }
 
 /// `theirs` merged at T1, then again at T2 once its ref moved on.
@@ -414,7 +547,7 @@ fn unmerge_of_a_foreign_branch_takes_every_merge_of_it_out() {
     let (test_repo, first) = foreign_merged_twice();
 
     test_repo
-        .in_dir(|| super::run(Some("theirs".to_string())))
+        .in_dir(|| super::run(Some("theirs".to_string()), false))
         .unwrap();
 
     let head = test_repo.head_oid();
@@ -435,7 +568,7 @@ fn unmerge_takes_out_a_foreign_branch_moved_on_past_its_merged_tip() {
     test_repo.switch_branch("integration");
 
     test_repo
-        .in_dir(|| super::run(Some("theirs".to_string())))
+        .in_dir(|| super::run(Some("theirs".to_string()), false))
         .unwrap();
 
     let head = test_repo.head_oid();
@@ -453,7 +586,7 @@ fn unmerge_of_a_foreign_branch_is_refused_while_its_pin_holds_more_than_its_ref(
     let head = test_repo.head_oid();
 
     let err = test_repo
-        .in_dir(|| super::run(Some("theirs".to_string())))
+        .in_dir(|| super::run(Some("theirs".to_string()), false))
         .unwrap_err()
         .to_string();
 
@@ -473,7 +606,7 @@ fn unmerge_of_a_foreign_branch_is_refused_while_its_pin_holds_more_than_its_ref(
     )
     .unwrap();
     test_repo
-        .in_dir(|| super::run(Some("theirs".to_string())))
+        .in_dir(|| super::run(Some("theirs".to_string()), false))
         .unwrap();
     assert!(!crate::core::repo::contains(&test_repo.repo, test_repo.head_oid(), t2).unwrap());
     assert_eq!(test_repo.get_branch_target("theirs"), t2);

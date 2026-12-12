@@ -29,10 +29,10 @@ Merge an existing non-woven branch with `git merge --no-ff`; `--foreign` marks i
 ### Unmerge
 
 ```bash
-git-loom unmerge [branch]
+git-loom unmerge [branch] [-y]
 ```
 
-Accept a branch name/short ID or show a picker. Rebase the branch's commits out of integration while preserving its ref at its original commits. Error unless it is currently woven. A branch at the same commit as other woven branches shares their section, so they leave with it: the success message (and the TUI's confirmation) names them all. Error for a branch stacked inside another's section, whose commits leave only with the outer branch: unmerge that one first. The picker leaves such branches out. A foreign branch leaves with every merge of it, and loses its mark; refused while a merged tip its ref moved off holds commits nothing it leaves holds (Spec 025).
+Accept a branch name/short ID or show a picker. Rebase the branch's commits out of integration while preserving its ref at its original commits. Error unless it is currently woven. A branch at the same commit as other woven branches shares their section, so they leave with it: the success message (and the TUI's confirmation) names them all. Error for a branch stacked inside another's section, whose commits leave only with the outer branch: unmerge that one first. The picker leaves such branches out. A foreign branch leaves with every merge of it, and loses its mark; own branches stacked on it move onto the base once confirmed, which `-y` skips; refused while a merged tip its ref moved off holds commits nothing it leaves holds (Spec 025).
 
 ## Creation and ownership
 

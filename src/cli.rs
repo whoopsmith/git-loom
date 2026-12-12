@@ -372,6 +372,9 @@ enum Command {
     Unmerge {
         /// Branch name or short ID (if not provided, shows interactive picker)
         branch: Option<String>,
+        /// Skip the confirmation of own branches moved off a foreign branch
+        #[arg(short, long)]
+        yes: bool,
     },
 
     /// Switch to any branch for testing without merging it into the integration branch
@@ -667,7 +670,7 @@ pub fn run() -> ! {
             all,
             foreign,
         }) => merge::run_as(branch, all, foreign),
-        Some(Command::Unmerge { branch }) => unmerge::run(branch),
+        Some(Command::Unmerge { branch, yes }) => unmerge::run(branch, yes),
         Some(Command::Reword {
             target,
             message,

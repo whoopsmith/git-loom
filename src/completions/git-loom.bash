@@ -101,6 +101,7 @@ __git_loom_candidates() {
             ;;
         branch) flags="--on" ;;
         merge) flags="-a --all --foreign" ;;
+        unmerge) flags="-y --yes" ;;
         worktree)
             if [[ -z $nested && $cur != -* ]]; then
                 echo "new list ls drop rm path"

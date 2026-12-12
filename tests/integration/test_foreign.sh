@@ -433,10 +433,14 @@ gl_capture push x-theirs
 assert_exit_fail "$CODE" "stack_push_foreign_refused"
 assert_contains "$OUT" "Branch x-theirs is foreign" "stack_push_foreign_msg"
 
-describe "unmerge of the foreign branch under an own stack is refused"
-gl_capture unmerge x-theirs
-assert_exit_fail "$CODE" "stack_unmerge_foreign_fail"
-assert_contains "$OUT" "has z-mine stacked on it" "stack_unmerge_foreign_msg"
+describe "agent mode: unmerge of the foreign branch under an own stack asks first"
+before=$(head_hash)
+gl_capture_json unmerge --agent x-theirs
+assert_eq "10" "$CODE" "stack_unmerge_foreign_confirm_exit"
+assert_contains "$(json_line)" '"status":"needs_confirmation"' "stack_unmerge_foreign_confirm_status"
+assert_contains "$(json_line)" '`y-mine` and `z-mine` are stacked on these commits' "stack_unmerge_foreign_confirm_names"
+assert_contains "$(json_line)" "loom unmerge <branch> -y" "stack_unmerge_foreign_confirm_hint"
+assert_eq "$(head_hash)" "$before" "stack_unmerge_foreign_confirm_untouched"
 
 describe "update moves the own stack to the new upstream once the foreign PR lands"
 git -C "$OTHER" checkout -q "$BASE_BRANCH"
@@ -517,6 +521,77 @@ CODE=0
 git -C "$WORK" merge-base --is-ancestor "$(branch_oid y-mine)" HEAD || CODE=$?
 assert_exit_fail "$CODE" "stack_unmerge_own_left"
 assert_contains "$(first_parent_merges)" "x-theirs" "stack_unmerge_own_foreign_merge"
+
+describe "unmerge of the foreign branch moves two own siblings and a layer onto the base"
+setup_stacked
+gl branch w-mine --on x-theirs > /dev/null 2>&1
+write_file sibling.txt "sibling"
+gl commit -b w-mine -m "Mine sibling" sibling.txt > /dev/null 2>&1
+gl branch z-mine --on y-mine > /dev/null 2>&1
+write_file mine2.txt "mine two"
+gl commit -b z-mine -m "Mine two" mine2.txt > /dev/null 2>&1
+change_id() { git -C "$WORK" log -1 --format=%B "$1" | sed -n 's/^Change-Id: //p'; }
+for b in y-mine z-mine w-mine; do
+    git -C "$WORK" config "branch.$b.remote" origin
+    git -C "$WORK" config "branch.$b.merge" "refs/heads/$b"
+done
+ids_before=$(for b in y-mine z-mine w-mine; do change_id "$b"; done)
+assert_eq "$(grep -c '^I[0-9a-f]\{40\}$' <<< "$ids_before")" "3" "unstack_change_ids_present"
+gl_capture unmerge x-theirs -y
+assert_exit_ok "$CODE" "unstack_ok"
+assert_contains "$OUT" "Moved y-mine, z-mine and w-mine onto the base" "unstack_moved_msg"
+assert_contains "$OUT" "Unmerged x-theirs from integration branch" "unstack_unmerged_msg"
+assert_eq "$(git -C "$WORK" rev-parse y-mine~1)" "$(upstream_oid)" "unstack_y_on_base"
+assert_eq "$(git -C "$WORK" rev-parse w-mine~1)" "$(upstream_oid)" "unstack_w_on_base"
+assert_eq "$(git -C "$WORK" rev-parse z-mine~1)" "$(branch_oid y-mine)" "unstack_z_on_y"
+for b in y-mine z-mine w-mine; do
+    git -C "$WORK" merge-base --is-ancestor "$(branch_oid "$b")" HEAD
+    assert_exit_ok $? "unstack_${b}_in_head"
+    assert_eq "$(git -C "$WORK" config "branch.$b.remote")" "origin" "unstack_${b}_remote_kept"
+    assert_eq "$(git -C "$WORK" config "branch.$b.merge")" "refs/heads/$b" "unstack_${b}_merge_kept"
+done
+assert_eq "$(for b in y-mine z-mine w-mine; do change_id "$b"; done)" "$ids_before" "unstack_change_ids_kept"
+assert_eq "$(branch_oid x-theirs)" "$THEIRS_TIP" "unstack_foreign_ref_unchanged"
+CODE=0
+git -C "$WORK" merge-base --is-ancestor "$THEIRS_TIP" HEAD || CODE=$?
+assert_exit_fail "$CODE" "unstack_foreign_left_integration"
+assert_eq "$(git -C "$WORK" config --bool branch.x-theirs.loomForeign || true)" "" "unstack_foreign_unmarked"
+
+# A colleague's stack x-p0 <- x-p1, with x-p4 on x-p1, merged foreign lowest
+# first, and y-mine on x-p1: x-p4 holds x-p1's commits, so x-p1 cannot leave.
+describe "unmerge of a foreign branch with a foreign branch stacked on it is refused"
+setup_repo_with_remote
+setup_other
+for b in x-p0 x-p1 x-p4; do
+    git -C "$OTHER" checkout -q -b "$b"
+    commit_file_in "$OTHER" "Theirs $b" "$b.txt"
+    git -C "$OTHER" push -q -u origin "$b"
+done
+git -C "$WORK" fetch -q origin
+for b in x-p0 x-p1 x-p4; do
+    gl merge --foreign "origin/$b" > /dev/null 2>&1
+done
+gl branch y-mine --on x-p1 > /dev/null 2>&1
+write_file mine1.txt "mine one"
+gl commit -b y-mine -m "Mine one" mine1.txt > /dev/null 2>&1
+refs_before=$(git -C "$WORK" for-each-ref --format='%(refname) %(objectname)')
+before=$(head_hash)
+gl_capture unmerge x-p1 -y
+assert_exit_fail "$CODE" "foreign_above_unmerge_fail"
+assert_contains "$OUT" "Cannot unmerge x-p1: foreign branch x-p4 is stacked on it" "foreign_above_unmerge_msg"
+assert_contains "$OUT" "Unmerge x-p4 first" "foreign_above_unmerge_hint"
+assert_eq "$(head_hash)" "$before" "foreign_above_head_unchanged"
+assert_eq "$(git -C "$WORK" for-each-ref --format='%(refname) %(objectname)')" "$refs_before" "foreign_above_refs_unchanged"
+for b in x-p0 x-p1 x-p4; do
+    assert_eq "$(git -C "$WORK" config --bool "branch.$b.loomForeign")" "true" "foreign_above_${b}_marked"
+done
+gl_capture unmerge x-p4 -y
+assert_exit_ok "$CODE" "foreign_above_unmerge_top_ok"
+gl_capture unmerge x-p1 -y
+assert_exit_ok "$CODE" "foreign_above_unmerge_lower_ok"
+assert_contains "$OUT" "Moved y-mine onto the base" "foreign_above_unmerge_lower_moved"
+gl_capture update -y
+assert_exit_ok "$CODE" "foreign_above_update_ok"
 
 # Guards a co-located own ref left at the old tip: it fell out of the weave
 # and `commit -b` put the commit on the integration line instead.

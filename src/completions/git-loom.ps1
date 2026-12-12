@@ -260,6 +260,12 @@ $_gitLoomCompleter = {
                 @{ Name = '--foreign'; Description = 'Merge as a foreign branch, never rewritten or pushed' }
             )
         }
+        'unmerge' {
+            $subFlags = @(
+                @{ Name = '-y'; Description = 'Skip the confirmation of branches moved off a foreign branch' },
+                @{ Name = '--yes'; Description = 'Skip the confirmation of branches moved off a foreign branch' }
+            )
+        }
         'worktree' {
             $worktreeSubcommand = $null
             for ($i = $subIndex + 1; $i -lt $tokens.Count; $i++) {

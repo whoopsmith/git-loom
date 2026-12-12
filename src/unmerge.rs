@@ -11,8 +11,9 @@ use crate::core::weave::{self, Weave};
 /// The branch's commits are removed from the integration topology,
 /// but the branch ref is preserved. Under the TUI, a branch passed in (taken
 /// off the tree) or one picked here that takes others at its commit with it
-/// is confirmed once every check passed (Spec 020).
-pub fn run(branch: Option<String>) -> Result<()> {
+/// is confirmed once every check passed (Spec 020). Own branches it moves off
+/// a foreign branch are confirmed everywhere unless `skip_confirm` (Spec 025).
+pub fn run(branch: Option<String>, skip_confirm: bool) -> Result<()> {
     let passed_in = branch.is_some();
     let repo = repo::open_repo()?;
     let workdir = repo::require_workdir(&repo, "unmerge")?;
@@ -62,10 +63,24 @@ pub fn run(branch: Option<String>) -> Result<()> {
             ),
         }
     }
-    // A foreign tip is the lower layer of an own stack on it, and every
-    // merge of a foreign branch leaves with it (Spec 025).
+    // Every merge of a foreign branch leaves with it, and the own stacks on
+    // it move down to the base (Spec 025).
     let pinned = graph.pinned_sections_of(&branch_name);
-    graph.refuse_stacked_on(&branch_name, &pinned)?;
+    // A foreign branch above merges these commits too, so they cannot leave.
+    let above = graph.foreign_stacked_on(&pinned);
+    if !above.is_empty() {
+        let (branches, is) = if above.len() > 1 {
+            ("branches", "are")
+        } else {
+            ("branch", "is")
+        };
+        let above = name_list(&above);
+        bail!(
+            "Cannot unmerge `{branch_name}`: foreign {branches} {above} {is} stacked on it\n\
+             Unmerge {above} first"
+        );
+    }
+    let moving = graph.own_stacked_on(&pinned);
     let mut leaving = vec![branch_name.clone()];
     for label in std::iter::once(&branch_name).chain(&pinned) {
         for name in graph.section_branch_names(label) {
@@ -112,14 +127,33 @@ pub fn run(branch: Option<String>) -> Result<()> {
     }
     foreign::refuse_unpublished_pins(&repo, &pins, &kept)?;
 
-    let detail = if leaving.len() > 1 {
+    let mut detail = if leaving.len() > 1 {
         "They are at the same commit, so they leave together\n\
          Their commits leave the integration branch; the branches keep them, so merging them again brings them back"
+            .to_string()
     } else {
         "Its commits leave the integration branch; the branch keeps them, so merging it again brings them back"
+            .to_string()
     };
-    let confirm = ui::active() && (passed_in || leaving.len() > 1);
-    if confirm && !msg::confirm(&format!("Unmerge {}?\n{}", names, detail), "")? {
+    let moved = name_list(&moving);
+    if !moving.is_empty() {
+        let (is, moves) = if moving.len() > 1 {
+            ("are", "move")
+        } else {
+            ("is", "moves")
+        };
+        detail.push_str(&format!(
+            "\n{moved} {is} stacked on these commits and {moves} onto the base"
+        ));
+    }
+    let confirm =
+        !skip_confirm && (!moving.is_empty() || (ui::active() && (passed_in || leaving.len() > 1)));
+    if confirm
+        && !msg::confirm(
+            &format!("Unmerge {}?\n{}", names, detail),
+            "re-run with: loom unmerge <branch> -y",
+        )?
+    {
         return Err(msg::cancelled());
     }
 
@@ -128,6 +162,9 @@ pub fn run(branch: Option<String>) -> Result<()> {
     // Do NOT delete the branch ref — that's the key difference from `drop`
     for name in leaving.iter().filter(|n| foreign::is_foreign(&repo, n)) {
         foreign::release(workdir, name);
+    }
+    if !moving.is_empty() {
+        msg::success(&format!("Moved {} onto the base", moved));
     }
     msg::success(&format!("Unmerged {} from integration branch", names));
 

@@ -52,7 +52,8 @@ Every weave mutation that would rewrite a pinned section or one of its commits f
 | `commit -b <foreign>` | the target | same branch error |
 | `branch --on <commit of a foreign branch>` | a commit that is not its local tip or a pin's tip (its remote-tracking tip alone is neither) | `Cannot stack a branch inside foreign branch `<name>`: stack it on the tip (`--on <name>`)` |
 | `push <foreign>` | the target | same branch error |
-| `unmerge <foreign>` or an own branch at its tip, `drop <foreign>` | an own branch stacked on a section it takes out | `Branch `<name>` has `<own>` stacked on it`, `Unmerge `<own>` first` |
+| `drop <foreign>` | an own branch stacked on a section it takes out | `Branch `<name>` has `<own>` stacked on it`, `Unmerge `<own>` first` |
+| `unmerge <foreign>` or an own branch at its tip | a section it takes out whose tip another woven foreign branch's pinned section holds (stacked on it, directly or through others), own branches stacked there too or not; checked before the confirmation, so nothing moves and no mark is cleared | `Cannot unmerge `<name>`: foreign branch(es) `<foreign…>` is (are) stacked on it`, `Unmerge `<foreign…>` first` |
 
 A commit several foreign branches hold belongs to the one whose tip it is, else the nearest (fewest commits above it); the errors name that branch.
 
@@ -67,6 +68,7 @@ An own branch may be stacked on a foreign branch's tip, as on any layer (Spec 01
 | Boundary | Walking an own section's first parents from its tip, the first commit a woven foreign branch's local tip holds that the upstream lacks, or a pinned tip, ends the section; a remote-tracking tip never does. That commit is the pinned tip; the own section holds only the commits above it. |
 | Serialization | The own section is `reset <pinned-tip-sha>` (a raw hash, no label), then its own picks, `label` and `update-ref` lines for own refs only. The pinned section still emits nothing. |
 | Merge | The stack is merged once, at its top (Spec 004's model): the foreign branch is reached through the own section and keeps no merge of its own. `commit -b <new>` turns the foreign merge into the own branch's (a new merge message), as Spec 004's co-located split does. A weave built by hand with both merges keeps both. |
+| Unmerge | `unmerge <foreign>`, or of an own branch at its tip, with no foreign branch stacked above (see [Guards](#guards)), moves every own section stacked on a section it takes out, layers above included, onto the base in the same rebase: each resets to `onto` and replays its own commits there, its refs keeping their names and config. It confirms first in every mode, naming them: `<own…> is (are) stacked on these commits and moves (move) onto the base`; agent mode answers `needs_confirmation` (Spec 019); `-y` skips it. A replay that conflicts aborts the rebase and changes nothing, as `unmerge` always does. Success reports `Moved <own…> onto the base` before `Unmerged …`. |
 | Leaving | When the last own section on a foreign branch without a merge leaves (`unmerge`, `drop`, or its last commit dropped), its merge becomes the foreign branch's again, by hash. |
 
 One merge per stack keeps the foreign tip an ancestor of HEAD through the own commits, draws the pair as one stack (`│├─`, Spec 001), and gives `push` the same downstack it walks for own stacks. A second merge of the foreign tip would add nothing to HEAD's content.

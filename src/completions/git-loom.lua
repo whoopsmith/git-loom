@@ -67,6 +67,9 @@ local branch_matcher = clink.argmatcher()
 local merge_matcher = clink.argmatcher()
     :addflags("-a", "--all", "--foreign", "--help", "-h")
 
+local unmerge_matcher = clink.argmatcher()
+    :addflags("-y", "--yes", "--help", "-h")
+
 local worktree_matcher = clink.argmatcher()
     :addarg(
         "new"  .. plain_matcher,
@@ -117,7 +120,7 @@ clink.argmatcher("git-loom", table.unpack(loom_names))
         -- Branches
         "branch"    .. branch_matcher,
         "merge"     .. merge_matcher,
-        "unmerge"   .. plain_matcher,
+        "unmerge"   .. unmerge_matcher,
         "switch"    .. plain_matcher,
         "worktree"  .. worktree_matcher,
         "wt"        .. worktree_matcher,

@@ -117,7 +117,7 @@ fn merge_then_unmerge_round_trip() {
 
     // Unmerge
     test_repo
-        .in_dir(|| crate::unmerge::run(Some("feature-rt".to_string())))
+        .in_dir(|| crate::unmerge::run(Some("feature-rt".to_string()), false))
         .unwrap();
 
     let info = repo::gather_repo_info(&test_repo.repo, false, 1).unwrap();
