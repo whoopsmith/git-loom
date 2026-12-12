@@ -465,6 +465,48 @@ CODE=0
 git -C "$WORK" merge-base --is-ancestor "$THEIRS_TIP" HEAD || CODE=$?
 assert_exit_fail "$CODE" "stack_gone_foreign_left_integration"
 
+# The upstream takes the given commits of x-theirs with new hashes, as a
+# rebase-merge lands them; the remote branch stays where it was.
+upstream_picks() {
+    git -C "$OTHER" checkout -q "$BASE_BRANCH"
+    git -C "$OTHER" pull -q --ff-only
+    git -C "$OTHER" cherry-pick "$@" > /dev/null
+    git -C "$OTHER" push -q origin "$BASE_BRANCH"
+}
+
+describe "update keeps a foreign section pinned while only some of its commits landed"
+setup_stacked
+upstream_picks "$THEIRS_ONE"
+gl_capture_json update --agent
+assert_exit_ok "$CODE" "partial_copies_ok"
+assert_eq "$(branch_oid x-theirs)" "$THEIRS_TIP" "partial_copies_ref_unchanged"
+assert_eq "$(git -C "$WORK" rev-parse y-mine~1)" "$THEIRS_TIP" "partial_copies_own_on_foreign"
+git -C "$WORK" merge-base --is-ancestor "$THEIRS_TIP" HEAD
+assert_exit_ok $? "partial_copies_foreign_in_head"
+
+describe "update drops the foreign section once every commit landed with new hashes"
+setup_stacked
+upstream_picks "$THEIRS_ONE" "$THEIRS_TIP"
+gl_capture update --yes
+assert_exit_ok "$CODE" "copies_landed_ok"
+assert_branch_not_exists x-theirs "copies_landed_foreign_removed"
+assert_eq "$(git -C "$WORK" rev-parse y-mine~1)" "$(upstream_oid)" "copies_landed_own_on_upstream"
+assert_eq "$(git -C "$WORK" log --format=%s "$(upstream_oid)..y-mine")" "Mine one" "copies_landed_own_commit"
+assert_eq "$(git -C "$WORK" log --format=%s HEAD | grep -c '^Theirs one$')" "1" "copies_landed_one_copy"
+git -C "$WORK" merge-base --is-ancestor "$(branch_oid y-mine)" HEAD
+assert_exit_ok $? "copies_landed_own_in_head"
+
+describe "merge --foreign refuses a branch whose commits landed with new hashes"
+setup_foreign
+upstream_picks "$THEIRS_ONE" "$THEIRS_TIP"
+gl update > /dev/null 2>&1
+before=$(head_hash)
+gl_capture merge --foreign origin/x-theirs
+assert_exit_fail "$CODE" "merge_landed_fail"
+assert_contains "$OUT" "has already landed on origin/$BASE_BRANCH" "merge_landed_msg"
+assert_branch_not_exists x-theirs "merge_landed_no_branch"
+assert_eq "$(head_hash)" "$before" "merge_landed_head_kept"
+
 describe "unmerge of the own branch keeps the foreign one woven"
 setup_stacked
 gl_capture unmerge y-mine

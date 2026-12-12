@@ -183,6 +183,9 @@ during rebase, but no data is lost.
 A section that took its remote's commits holds commits outside HEAD's
 history, so `git cherry` runs for its tip as well as for HEAD.
 
+A foreign branch's pinned section is filtered whole, never commit by
+commit (Spec 025).
+
 ## Updating a Branch from its Remote
 
 `loom update <branch>` takes the remote version of a woven branch: the

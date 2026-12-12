@@ -56,6 +56,17 @@ pub fn run_as(branch: Option<String>, all: bool, foreign: bool) -> Result<()> {
         None => pick_branch(&repo, &info, &others, &merged, all)?,
     };
     refuse_unreplayable(workdir, &branch_name)?;
+    // The next update would drop it again (Spec 025).
+    if foreign {
+        let tip = repo.revparse_single(&branch_name)?.peel_to_commit()?.id();
+        if foreign::landed(&repo, workdir, info.upstream.tip_oid, tip)? {
+            bail!(
+                "Branch `{branch_name}` has already landed on `{}`\n\
+                 Run `loom update` instead of merging it",
+                info.upstream.label
+            );
+        }
+    }
     // Whatever the weave would refuse once the branch is merged is refused
     // before anything changes, a plain merge's included (Spec 025).
     if (foreign || !foreign::foreign_branches(&repo).is_empty())

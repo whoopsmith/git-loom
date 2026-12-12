@@ -623,7 +623,9 @@ fn post_update(workdir: &Path, repo: &git2::Repository, ctx: &UpdateContext) -> 
         .merged_branches
         .iter()
         .filter(|name| !gone.contains(name) && tips.contains_key(*name) && !elsewhere(name))
-        .filter(|name| !foreign::is_foreign(repo, name) || local_tip_landed(repo, ctx, name))
+        .filter(|name| {
+            !foreign::is_foreign(repo, name) || local_tip_landed(workdir, repo, ctx, name)
+        })
         .filter(|name| !unpublished(name))
         .cloned()
         .collect();
@@ -692,12 +694,14 @@ fn remove_branches(workdir: &Path, repo: &Repository, vetted: &[(&String, Oid)])
     }
 }
 
-/// Whether the upstream holds foreign branch `name`'s local tip. Its section
-/// went once its remote tip landed, but the ref may hold more (Spec 025).
-fn local_tip_landed(repo: &Repository, ctx: &UpdateContext, name: &str) -> bool {
+/// Whether foreign branch `name`'s local tip has landed upstream. Its section
+/// went once its merged tip landed, but the ref may hold more (Spec 025).
+fn local_tip_landed(workdir: &Path, repo: &Repository, ctx: &UpdateContext, name: &str) -> bool {
     let tip = |spec: &str| repo.revparse_single(spec).map(|o| o.id()).ok();
     match (tip(&ctx.upstream_name), tip(&format!("refs/heads/{name}"))) {
-        (Some(upstream), Some(local)) => repo::contains(repo, upstream, local).unwrap_or(false),
+        (Some(upstream), Some(local)) => {
+            foreign::landed(repo, workdir, upstream, local).unwrap_or(false)
+        }
         _ => false,
     }
 }

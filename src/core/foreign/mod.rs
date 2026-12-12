@@ -70,6 +70,24 @@ pub fn unpublished(repo: &Repository, tip: Oid, held: &[Oid]) -> Result<usize> {
     Ok(walk.count())
 }
 
+/// Whether `upstream` holds `tip`, or a patch-equivalent copy of each of
+/// the non-merge commits `tip` adds to it, at least one: a rebase-merge or
+/// cherry-pick landed them with new hashes (Spec 025). `false` when
+/// `git cherry` fails, which keeps a pin.
+pub fn landed(repo: &Repository, workdir: &Path, upstream: Oid, tip: Oid) -> Result<bool> {
+    if repo::contains(repo, upstream, tip)? {
+        return Ok(true);
+    }
+    let Ok(stdout) = git::run_git_stdout(
+        workdir,
+        &["cherry", &upstream.to_string(), &tip.to_string()],
+    ) else {
+        return Ok(false);
+    };
+    let mut lines = stdout.lines().peekable();
+    Ok(lines.peek().is_some() && lines.all(|line| line.starts_with("- ")))
+}
+
 /// Refuse deleting `name` at `tip`, when foreign, while that tip holds
 /// commits that neither `held` (the integration tip, holding its pins) nor
 /// any remote-tracking ref holds: loom never loses them (Spec 025).

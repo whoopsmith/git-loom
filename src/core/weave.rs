@@ -400,13 +400,13 @@ impl Weave {
         workdir: &Path,
         new_upstream_oid: Oid,
     ) -> Result<Vec<String>> {
-        // A pinned section goes whole once its tip has landed, never commit
-        // by commit: it is merged at that tip (Spec 025).
+        // A pinned section goes whole once it has landed, never commit by
+        // commit: it is merged at that tip (Spec 025).
         let mut emptied = Vec::new();
         let mut landed = Vec::new();
         for section in &self.branch_sections {
             if let Some(tip) = section.pinned_tip
-                && repo::contains(repo, new_upstream_oid, tip)?
+                && foreign::landed(repo, workdir, new_upstream_oid, tip)?
             {
                 landed.push(section.label.clone());
             }

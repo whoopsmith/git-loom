@@ -10,7 +10,7 @@ A foreign branch is someone else's (a colleague's open pull request). Its local 
 git-loom merge --foreign [branch]
 ```
 
-`--foreign` merges `[branch]` as Spec 005's `merge` does (a remote branch gets its local tracking branch first, `--all` and the picker included), and marks it foreign. Every other command takes no new argument; `branch <new> --on <foreign>` stacks an own branch on it (see [Stacking](#stacking-own-branches)).
+`--foreign` merges `[branch]` as Spec 005's `merge` does (a remote branch gets its local tracking branch first, `--all` and the picker included), and marks it foreign. A branch that has landed on the integration branch's upstream (see [Update](#update)) is refused before anything changes, as `update` would drop it at once: `Branch `<branch>` has already landed on `<upstream>``, ``Run `loom update` instead of merging it``. Every other command takes no new argument; `branch <new> --on <foreign>` stacks an own branch on it (see [Stacking](#stacking-own-branches)).
 
 ## Marking
 
@@ -84,7 +84,7 @@ The weave is partitioned from the refs as they were before the fetch. Before ups
 | Missing upstream config | Kept pinned at its merged tip. |
 | Gone | Section and merge dropped, the own refs at its tip parked at the base as `drop <foreign>` parks them; the ref stays; offered for removal as gone. |
 | Tip contained by the merged tip | Kept pinned. |
-| Tip contained by the new upstream | Section and merge dropped, the ref left where it is whatever it holds; offered for removal as merged once the new upstream holds the local ref's tip too. |
+| Tip contained by the new upstream | Section and merge dropped, the ref left where it is whatever it holds; offered for removal as merged once the local ref's tip has landed too. |
 | Local tip holds commits no remote-tracking ref holds, nor its remote branch before the fetch | Kept pinned: `Branch `<name>` has commits its remote branch lacks; not following its remote branch`. |
 | Otherwise | Pinned at the remote tip, merge commits allowed. |
 
@@ -98,7 +98,7 @@ The removal offer (Spec 010) names a foreign branch only when it was woven here 
 
 `loom update <foreign>` is refused: `Branch `<name>` is foreign: `loom update` follows its remote branch by itself`. `loom update <own>` runs after the refresh. For an own branch stacked on a foreign one, an own ref at its tip included, it takes only its remote's commits above the refreshed foreign tip, an own ref at the tip splitting off as `commit -b` splits it; a remote not stacked on that tip is refused, one at the branch's own tip too: `Cannot update `<own>`: `<remote>` is not stacked on foreign branch `<name>`'s tip`. For any other own branch a remote holding foreign commits is refused: `Cannot update `<own>`: `<remote>` holds commits of foreign branch `<name>``.
 
-Upstream filtering never drops single commits of a pinned section; it drops the whole section only when the new upstream contains its tip.
+Upstream filtering never drops single commits of a pinned section; it drops the whole section only once its tip has landed: the new upstream contains the tip, or `git cherry` finds a patch-equivalent copy in it of every non-merge commit the tip adds to it, at least one (a rebase-merge or cherry-pick gave them new hashes). A section only some of whose commits have copies stays pinned whole. A `git cherry` that fails keeps it pinned. A section dropped either way is the landed one of the table above: its stacked own sections move to the new upstream, and its ref is offered for removal as merged once that ref's tip has landed.
 
 An own section stacked on a refreshed foreign branch resets to the new remote tip, so the rebase moves the own commits onto it. An own ref at the old tip without commits of its own (co-located, or parked there when its last commit left) moves to the new tip too: `reset <new-tip-sha>`, then its `update-ref`. When the foreign section is dropped (landed or gone), every own section stacked on it resets to `onto` instead and its own commits replay on the new upstream.
 
