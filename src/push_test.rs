@@ -1118,6 +1118,20 @@ fn parse_stack_number_handles_null_and_objects() {
 }
 
 #[test]
+fn landed_stack_members_are_the_ones_not_open() {
+    let members = r#"[{"number":1,"state":"closed","merged_at":null},
+        {"number":2,"state":"open","merged_at":null},
+        {"number":4,"state":"closed","merged_at":"2026-01-01T00:00:00Z"}]"#;
+    assert_eq!(super::parse_landed_members(members), Some(vec![1, 4]));
+    assert_eq!(
+        super::parse_landed_members(r#"[{"number":2,"state":"open"}]"#),
+        Some(vec![])
+    );
+    assert_eq!(super::parse_landed_members("null"), None);
+    assert_eq!(super::parse_landed_members(r#"[{"number":2}]"#), None);
+}
+
+#[test]
 fn stack_request_body_orders_bottom_to_top() {
     assert_eq!(
         super::stack_request_body(&[10, 11, 12]),

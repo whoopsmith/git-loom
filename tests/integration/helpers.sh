@@ -225,10 +225,15 @@ case "$1 ${2:-}" in
         # $GH_STATE/no_edit makes the retarget fail, like a base GitHub lacks.
         [[ -f "$GH_STATE/no_edit" ]] && { echo "HTTP 422" >&2; exit 1; }
         number="$3"
+        # $GH_STATE/locked_bases makes a stacked PR keep its base, as on GitHub.
+        if [[ -f "$GH_STATE/locked_bases" && -f "$GH_STATE/stack_$number" ]]; then
+            echo "Cannot change the base branch because the pull request is part of a stack" >&2
+            exit 1
+        fi
         base="$(arg_after --base "$@")"
         for f in "$GH_STATE"/pr_*; do
             read -r n _ owner draft < "$f"
-            [[ "$n" == "$number" ]] && echo "$number $base ${owner:-owner} ${draft:-false}" > "$f"
+            if [[ "$n" == "$number" ]]; then echo "$number $base ${owner:-owner} ${draft:-false}" > "$f"; fi
         done ;;
     "pr ready")
         # gh pr ready --undo <n> --repo <repo>: back to draft.
@@ -246,8 +251,10 @@ case "$1 ${2:-}" in
         grep -qxF "$repo" "$GH_STATE/hidden_${GH_TOKEN:-}" 2>/dev/null && { echo "HTTP 404" >&2; exit 1; }
         grep -qxF "$repo" "$GH_STATE/push_${GH_TOKEN:-}" 2>/dev/null && echo true || echo false ;;
     "api repos"*/stacks/*)
-        # gh api repos/<repo>/stacks/<n>: every PR whose stack_<number> is n,
-        # bottom first. PR numbers give that order, as a stack grows upward.
+        # gh api repos/<repo>/stacks/<n> [--jq .pull_requests]: every PR whose
+        # stack_<number> is n, bottom first. PR numbers give that order, as a
+        # stack grows upward. Each member's state is $GH_STATE/state_<number>
+        # (closed, merged), open without one.
         # $GH_STATE/no_stack_read makes the read fail.
         [[ -f "$GH_STATE/no_stack_read" ]] && { echo "HTTP 502" >&2; exit 1; }
         stack="${2##*/}"; members=""
@@ -255,9 +262,13 @@ case "$1 ${2:-}" in
             [[ -f "$f" ]] || continue
             read -r number base _ draft < "$f"
             [[ "$(cat "$GH_STATE/stack_$number" 2>/dev/null)" == "$stack" ]] || continue
-            members="$members$number {\"number\":$number,\"state\":\"open\",\"draft\":${draft:-false},\"merged_at\":null,\"head\":{\"ref\":\"${f##*/pr_}\",\"sha\":\"$(printf '0%.0s' {1..40})\"},\"base\":{\"ref\":\"$base\"}}"$'\n'
+            state="$(cat "$GH_STATE/state_$number" 2>/dev/null || echo open)"
+            merged_at=null
+            [[ "$state" == merged ]] && { state=closed; merged_at='"2026-01-01T00:00:00Z"'; }
+            members="$members$number {\"number\":$number,\"state\":\"$state\",\"draft\":${draft:-false},\"merged_at\":$merged_at,\"head\":{\"ref\":\"${f##*/pr_}\",\"sha\":\"$(printf '0%.0s' {1..40})\"},\"base\":{\"ref\":\"$base\"}}"$'\n'
         done
         prs="$(sort -n <<< "$members" | cut -d' ' -f2- | grep . | paste -sd, - || true)"
+        [[ "$(arg_after --jq "$@")" == .pull_requests ]] && { echo "[$prs]"; exit 0; }
         echo "{\"id\":$stack,\"number\":$stack,\"node_id\":\"S_$stack\",\"url\":\"https://api.github.com/repos/$repo/stacks/$stack\",\"base\":{\"ref\":\"main\"},\"open\":true,\"created_at\":\"2026-01-01T00:00:00Z\",\"pull_requests\":[$prs]}" ;;
     "api repos"*)
         # gh api repos/<repo>/pulls/<n> --jq .stack
@@ -268,15 +279,27 @@ case "$1 ${2:-}" in
             echo "null"
         fi ;;
     "api --method")
-        # gh api --method POST repos/<repo>/stacks[/<n>/add] --input -
+        # gh api --method POST repos/<repo>/stacks[/<n>/add|/<n>/unstack] [--input -]
         path="$4"
         repo="${path#repos/}"; repo="${repo%%/stacks*}"
+        if [[ "$path" == */unstack ]]; then
+            # Every unmerged member leaves; a stack left empty is dissolved (204).
+            stack="${path%/unstack}"; stack="${stack##*/}"
+            for f in "$GH_STATE"/stack_*; do
+                [[ -f "$f" && "$(cat "$f")" == "$stack" ]] || continue
+                n="${f##*/stack_}"
+                [[ "$(cat "$GH_STATE/state_$n" 2>/dev/null)" == merged ]] || rm "$f"
+            done
+            exit 0
+        fi
         body="$(cat)"
         echo "STDIN: $body" >> "$GH_LOG"
         if [[ "$path" == */add ]]; then
             stack="${path%/add}"; stack="${stack##*/}"
         else
-            stack=7
+            # New stacks are numbered from 7 up.
+            stack="$(cat "$GH_STATE/next_stack" 2>/dev/null || echo 7)"
+            echo $(( stack + 1 )) > "$GH_STATE/next_stack"
         fi
         for n in $(echo "$body" | grep -oE '[0-9]+'); do echo "$stack" > "$GH_STATE/stack_$n"; done
         # The Stacks API answers with the API url only, no html_url.

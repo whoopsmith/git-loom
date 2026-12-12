@@ -1494,6 +1494,51 @@ const UNREAD_STACK_WARNING: &str = "Could not read the GitHub stack of these PRs
      Stacked pull requests may be unavailable on this host — see `loom trace`\n\
      Link them on GitHub, or with `gh extension install github/gh-stack`";
 
+/// The members of a stack's `.pull_requests` that are no longer open (closed
+/// or merged), bottom to top; `None` when the JSON is not that list.
+fn parse_landed_members(json: &str) -> Option<Vec<u64>> {
+    let value: serde_json::Value = serde_json::from_str(json.trim()).ok()?;
+    let mut landed = Vec::new();
+    for pr in value.as_array()? {
+        let number = pr.get("number")?.as_u64()?;
+        if pr.get("state")?.as_str()? != "open" {
+            landed.push(number);
+        }
+    }
+    Some(landed)
+}
+
+/// Unstack `number`'s stack when it holds a PR no longer open, since GitHub
+/// refuses to retarget a stacked PR (Spec 011, A landed PR in the stack). A
+/// stack whose members are all open, or that cannot be read, is left alone.
+fn unstack_for_retarget(gh: &Gh, gh_repo: &str, number: u64) {
+    let Some(Some(stack)) = github_pr_stack(gh, gh_repo, number) else {
+        return;
+    };
+    let path = format!("repos/{}/stacks/{}", gh_repo, stack);
+    let landed = run_gh(gh, &["api", &path, "--jq", ".pull_requests"], None)
+        .and_then(|stdout| parse_landed_members(&stdout));
+    let Some(landed) = landed.filter(|l| !l.is_empty()) else {
+        return;
+    };
+    let unstack = format!("{}/unstack", path);
+    if run_gh(gh, &["api", "--method", "POST", &unstack], None).is_some() {
+        let numbers: Vec<String> = landed.iter().map(|n| format!("#{}", n)).collect();
+        msg::success(&format!(
+            "Stack #{} unstacked to retarget #{}: {} {} no longer open",
+            stack,
+            number,
+            numbers.join(", "),
+            if landed.len() == 1 { "is" } else { "are" }
+        ));
+    } else {
+        msg::warn(&format!(
+            "Could not unstack stack #{} — see `loom trace`",
+            stack
+        ));
+    }
+}
+
 /// Body for the Stacks API: PR numbers ordered bottom to top.
 fn stack_request_body(numbers: &[u64]) -> String {
     serde_json::json!({ "pull_requests": numbers }).to_string()
@@ -1800,8 +1845,10 @@ fn push_github(ctx: &PrContext, has_gh: bool, report: &mut PushReport) -> Result
             head_owner.as_deref(),
         ) {
             Some(pr) => {
-                let retargeted = pr.base != layer.base
-                    && retarget_github_pr(&gh, pr_target_repo, pr.number, &layer.base);
+                let retargeted = pr.base != layer.base && {
+                    unstack_for_retarget(&gh, pr_target_repo, pr.number);
+                    retarget_github_pr(&gh, pr_target_repo, pr.number, &layer.base)
+                };
                 // A separate call: the draft is asked for whatever became of
                 // the base.
                 let marked = draft && mark_github_pr_draft(&gh, pr_target_repo, &pr);

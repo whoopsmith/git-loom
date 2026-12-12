@@ -384,6 +384,7 @@ assert_exit_ok "$CODE" "gh_retarget_ok"
 assert_contains "$OUT" 'PR updated: https://github.com/owner/repo/pull/2' "gh_retarget_msg"
 assert_contains "$OUT" 'Retargeted to a' "gh_retarget_base"
 assert_contains "$(cat "$GH_LOG")" "pr edit 2 --repo owner/repo --base a" "gh_retarget_edit"
+assert_not_contains "$(cat "$GH_LOG")" "unstack" "gh_retarget_open_stack_kept"
 
 describe "github: a new layer is added to the existing stack"
 git -C "$WORK" branch c b
@@ -403,6 +404,27 @@ assert_contains "$log" "pr create --head c --base b --repo owner/repo" "gh_exten
 assert_contains "$log" "api --method POST repos/owner/repo/stacks/7/add --input -" "gh_extend_post"
 assert_contains "$log" 'STDIN: {"pull_requests":[3]}' "gh_extend_body"
 assert_not_contains "$log" "pr view" "gh_extend_no_browser"
+
+describe "github: a landed PR leaves the stack before the layer above is retargeted"
+# a's PR #1 closed with its branch kept and A1 on the base, as after a rebase-merge.
+echo closed > "$GH_STATE/state_1"
+touch "$GH_STATE/locked_bases"
+git -C "$WORK" remote set-url origin "$TMPROOT/remote.git"
+git -C "$WORK" push -q origin "a:$BASE_BRANCH"
+gl update -y > /dev/null
+github_origin
+: > "$GH_LOG"
+gl_gh_capture push c
+assert_exit_ok "$CODE" "gh_landed_ok"
+assert_contains "$OUT" "Pushed b, c to origin" "gh_landed_pushed"
+assert_contains "$OUT" "Stack #7 unstacked to retarget #2: #1 is no longer open" "gh_landed_unstacked"
+assert_contains "$OUT" "Retargeted to $BASE_BRANCH" "gh_landed_retargeted"
+assert_contains "$OUT" "Stack #8 registered with 2 PRs" "gh_landed_registered"
+log="$(cat "$GH_LOG")"
+assert_contains "$log" "api repos/owner/repo/stacks/7 --jq .pull_requests" "gh_landed_members"
+assert_contains "$log" "api --method POST repos/owner/repo/stacks/7/unstack" "gh_landed_unstack"
+assert_contains "$log" "pr edit 2 --repo owner/repo --base $BASE_BRANCH" "gh_landed_edit"
+assert_contains "$log" 'STDIN: {"pull_requests":[2,3]}' "gh_landed_body"
 
 describe "github: an upstack layer already in sync ends the stack run"
 # d on c on b on a, all published without PRs; PRs exist but no stack yet.

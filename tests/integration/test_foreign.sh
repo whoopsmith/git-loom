@@ -1230,6 +1230,7 @@ assert_exit_ok "$CODE" "gh_foreign_retarget_ok"
 assert_contains "$OUT" "Retargeted to x-theirs" "gh_foreign_retarget_msg"
 assert_contains "$(cat "$GH_LOG")" "pr edit 2 --repo owner/repo --base x-theirs" "gh_foreign_retarget_edit"
 assert_contains "$OUT" "Stack #7 already links these 2 PRs" "gh_foreign_retarget_complete"
+assert_not_contains "$(cat "$GH_LOG")" "unstack" "gh_foreign_retarget_open_stack_kept"
 
 describe "github: a foreign PR already in a stack is extended with the own PR"
 setup_stacked
@@ -1271,6 +1272,29 @@ assert_exit_ok "$CODE" "gh_foreign_unread_stack_ok"
 assert_contains "$OUT" "Could not read the GitHub stack of these PRs" "gh_foreign_unread_stack_warn"
 assert_not_contains "$OUT" "has PRs above" "gh_foreign_unread_stack_no_shape"
 assert_not_contains "$(cat "$GH_LOG")" "api --method POST" "gh_foreign_unread_stack_no_post"
+
+describe "github: a landed foreign PR leaves its stack before the own PR is retargeted"
+setup_stacked
+install_gh_shim
+echo "5 $BASE_BRANCH owner" > "$GH_STATE/pr_x-theirs"
+echo "2 x-theirs owner" > "$GH_STATE/pr_y-mine"
+echo 7 > "$GH_STATE/stack_5"
+echo 7 > "$GH_STATE/stack_2"
+echo merged > "$GH_STATE/state_5"
+touch "$GH_STATE/locked_bases"
+git -C "$OTHER" checkout -q "$BASE_BRANCH"
+git -C "$OTHER" pull -q --ff-only
+git -C "$OTHER" merge -q --no-ff --no-edit origin/x-theirs
+git -C "$OTHER" push -q origin "$BASE_BRANCH"
+gl update --yes > /dev/null 2>&1
+github_origin
+gl_gh_capture push y-mine
+assert_exit_ok "$CODE" "gh_foreign_landed_ok"
+assert_contains "$OUT" "Stack #7 unstacked to retarget #2: #5 is no longer open" "gh_foreign_landed_unstacked"
+assert_contains "$OUT" "Retargeted to $BASE_BRANCH" "gh_foreign_landed_retargeted"
+log="$(cat "$GH_LOG")"
+assert_contains "$log" "api --method POST repos/owner/repo/stacks/7/unstack" "gh_foreign_landed_unstack"
+assert_contains "$log" "pr edit 2 --repo owner/repo --base $BASE_BRANCH" "gh_foreign_landed_edit"
 
 describe "github: an own branch on a newer upstream targets it, not a foreign branch there"
 setup_newer_base

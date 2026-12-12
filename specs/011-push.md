@@ -119,7 +119,7 @@ above it takes the nearest branch below that the push does leave there, and
 
 | Remote | Base handling |
 |--------|---------------|
-| GitHub | `--base <below>` on creation; an existing PR whose base differs is retargeted with `gh pr edit --base` (`PR updated: <url>` with `Retargeted to `a``). |
+| GitHub | `--base <below>` on creation; an existing PR whose base differs is retargeted with `gh pr edit --base` (`PR updated: <url>` with `Retargeted to `a``), after leaving an outdated stack (see [A landed PR in the stack](#a-landed-pr-in-the-stack)). |
 | GitLab | `-o merge_request.target=<below>` on each branch's push. GitLab renders dependent MRs and retargets them on merge itself. A re-published layer is pushed without `merge_request.create`: the target option updates its existing MR, and none is created. |
 | Azure DevOps | Refused — see below. |
 | Gerrit | Unchanged: `refs/for/<upstream>`; Gerrit builds the relation chain. |
@@ -143,7 +143,8 @@ before anything reaches the remote, with one message whatever the forge:
 When a lower branch has landed upstream and `loom update` has rebased the
 integration branch, the stack simply shrinks: the next branch becomes the
 bottom and its PR is retargeted to `main` (GitHub normally does this by itself
-when the lower PR merges). It shrinks the same way before `loom update` runs:
+when the lower PR merges; a GitHub stack still holding the landed PR is left
+first, see [A landed PR in the stack](#a-landed-pr-in-the-stack)). It shrinks the same way before `loom update` runs:
 a lower branch whose remote ref is already gone is dropped from the push.
 
 ### GitHub stack registration
@@ -202,6 +203,47 @@ git-loom push b          # b stacked on a, no PRs yet
 # ✓ PR created: https://github.com/owner/repo/pull/42
 # ✓ Stack #7 registered with 2 PRs
 ```
+
+### A landed PR in the stack
+
+GitHub refuses to change the base of a PR in a stack. A stack whose bottom PR
+was merged or closed with its branch kept leaves the PR above it on that
+branch, and the retarget to the branch below it now would fail. So before
+retargeting a PR, loom reads its stack (`GET repos/{owner}/{repo}/pulls/{n}`,
+then `GET repos/{owner}/{repo}/stacks/S` for each member's `state`):
+
+| Stack of the PR to retarget | Action |
+|-----------------------------|--------|
+| none | retarget |
+| every member open | retarget, stack untouched (GitHub may refuse; warned as any failed retarget) |
+| a member not open (closed or merged) | `POST repos/{owner}/{repo}/stacks/S/unstack`, then retarget |
+| a lookup failed | retarget, stack untouched |
+
+The Stacks API cannot remove one member: `unstack` takes every unmerged PR out
+of the stack, the closed one with them, and dissolves it when none is left.
+The registration after the retargets then links the open PRs this push looks
+after as a new stack, as for PRs in none. An open PR above them that this push
+does not look after is left unlinked until it is pushed.
+
+A colleague's stack is no exception (Spec 025). Once a foreign branch's PR at
+the bottom has landed and `loom update` moved the own branches stacked on it
+to the base, the own PR's retarget unstacks that stack first. A colleague's
+open PR in it is left unlinked, as any PR this push does not look after. A
+foreign PR's stack whose members are all open is never unstacked: it is
+extended or left as it is (see the registration table above).
+
+```bash
+git-loom push c          # c on b on a; a's PR #41 closed, a landed upstream
+# ✓ Pushed `b`, `c` to `origin`
+# ✓ Stack #7 unstacked to retarget #42: #41 is no longer open
+# ✓ PR updated: https://github.com/owner/repo/pull/42
+#   Retargeted to `main`
+# ✓ PR updated: https://github.com/owner/repo/pull/43
+# ✓ Stack #8 registered with 2 PRs
+```
+
+A failed `unstack` is warned about (`Could not unstack stack #S — see loom trace`)
+and the retarget is still tried.
 
 ### Creating a stack locally
 
@@ -366,7 +408,11 @@ git push --force-with-lease --force-if-includes [--atomic] -u <remote> <branch>.
 # If no PR, it is created (in a stack, targeting the branch below)
 gh pr create --head <head> --base <target> --repo <owner/repo> --title <t> --body <b>
 #   PR created: https://github.com/owner/repo/pull/43
-# and an existing PR whose base is wrong is retargeted
+# and an existing PR whose base is wrong is retargeted, after leaving a stack
+# holding a PR that is no longer open (see A landed PR in the stack)
+gh api repos/<owner/repo>/pulls/<n> --jq .stack
+gh api repos/<owner/repo>/stacks/<s> --jq .pull_requests
+gh api --method POST repos/<owner/repo>/stacks/<s>/unstack
 gh pr edit <n> --repo <owner/repo> --base <branch below>
 # --draft adds --draft; an existing PR that is not a draft (`isDraft`) is converted
 gh pr ready --undo <n> --repo <owner/repo>
