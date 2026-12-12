@@ -47,7 +47,7 @@ To give up instead, run [`abort`](abort.md). The [conflict guide](../guides/conf
 | `absorb` | `unmerge` |
 | `swap` | `drop` of a branch |
 | `merge` | `fold` moving several commits, `-c`, a commit file (`pop:0`), or a commit's hunks (`-p`) |
-| `reword` of a commit | |
+| `reword` of a commit | `restack` |
 | `drop` of a commit | |
 | `fold` amending (`-p` included) or fixing up a commit, moving one commit, uncommitting a commit | |
 

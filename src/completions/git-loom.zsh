@@ -35,6 +35,7 @@ _git-loom() {
         'branch:Create a feature branch'
         'merge:Merge an existing branch into integration'
         'unmerge:Remove a branch from integration'
+        'restack:Move a branch and those stacked on it onto another branch'
         'switch:Switch to any branch for testing (without merging)'
         'worktree:Manage worktrees, each with its own integration branch'
         # Inspection
@@ -226,6 +227,10 @@ _git-loom() {
             flags=(
                 '-y:Skip the confirmation of branches moved off a foreign branch'
                 '--yes:Skip the confirmation of branches moved off a foreign branch'
+            ) ;;
+        restack)
+            flags=(
+                '--on:Woven branch to stack it on'
             ) ;;
         worktree)
             if [[ -z $nested ]]; then

@@ -25,6 +25,7 @@ Branches:
   branch, br        Create a feature branch
   merge             Merge an existing branch into integration [--foreign for a colleague's]
   unmerge           Remove a branch from integration (keeps the ref)
+  restack           Move a branch and those stacked on it onto another branch
   switch, sw        Switch to any branch for testing (without merging)
   worktree, wt      Manage worktrees, each with its own integration branch (list by default, new, drop, path)
 

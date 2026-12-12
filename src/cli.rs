@@ -6,8 +6,8 @@ use crate::core::layout::LayoutArg;
 use crate::core::{agent_mode, graph, msg, repo, trace_log, transaction, weave};
 use crate::{
     absorb, add, agent, branch, commit, completions, diff, drop, fold, git, gui_launch, init,
-    merge, push, resume, reword, show, split, status, swap, switch, trace, tui, unmerge, update,
-    worktree,
+    merge, push, restack, resume, reword, show, split, status, swap, switch, trace, tui, unmerge,
+    update, worktree,
 };
 
 use std::ffi::OsString;
@@ -70,6 +70,7 @@ const GROUPED_COMMANDS: &str = "\
   {l}branch{r}, {l}br{r}        Create a feature branch
   {l}merge{r}             Merge an existing branch into integration [{l}--foreign{r} for a colleague's]
   {l}unmerge{r}           Remove a branch from integration (keeps the ref)
+  {l}restack{r}           Move a branch and those stacked on it onto another branch
   {l}switch{r}, {l}sw{r}        Switch to any branch for testing (without merging)
   {l}worktree{r}, {l}wt{r}      Manage worktrees, each with its own integration branch (list by default, new, drop, path)
 
@@ -377,6 +378,16 @@ enum Command {
         yes: bool,
     },
 
+    /// Move a woven branch, with the branches stacked on it, onto another woven branch
+    Restack {
+        /// Branch name or short ID
+        branch: String,
+
+        /// Woven branch to stack it on (default: the upstream base)
+        #[arg(long = "on", value_name = "BRANCH")]
+        on: Option<String>,
+    },
+
     /// Switch to any branch for testing without merging it into the integration branch
     #[command(visible_alias = "sw")]
     Switch {
@@ -671,6 +682,7 @@ pub fn run() -> ! {
             foreign,
         }) => merge::run_as(branch, all, foreign),
         Some(Command::Unmerge { branch, yes }) => unmerge::run(branch, yes),
+        Some(Command::Restack { branch, on }) => restack::run(branch, on),
         Some(Command::Reword {
             target,
             message,

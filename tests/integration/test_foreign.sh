@@ -557,6 +557,71 @@ git -C "$WORK" merge-base --is-ancestor "$THEIRS_TIP" HEAD || CODE=$?
 assert_exit_fail "$CODE" "unstack_foreign_left_integration"
 assert_eq "$(git -C "$WORK" config --bool branch.x-theirs.loomForeign || true)" "" "unstack_foreign_unmarked"
 
+describe "restack moves an own branch onto the foreign tip without rewriting it"
+setup_foreign
+gl merge --foreign origin/x-theirs > /dev/null 2>&1
+write_file w.txt "w"
+gl commit -b w-mine -m "Mine w" w.txt > /dev/null 2>&1
+git -C "$WORK" config branch.w-mine.remote origin
+git -C "$WORK" config branch.w-mine.merge refs/heads/w-mine
+w_id=$(change_id w-mine)
+assert_contains "$w_id" "I" "restack_foreign_change_id_present"
+gl_capture restack w-mine --on x-theirs
+assert_exit_ok "$CODE" "restack_foreign_ok"
+assert_contains "$OUT" "Moved w-mine onto x-theirs" "restack_foreign_msg"
+assert_eq "$(branch_oid x-theirs)" "$THEIRS_TIP" "restack_foreign_tip_unchanged"
+assert_eq "$(git -C "$WORK" rev-parse w-mine~1)" "$THEIRS_TIP" "restack_foreign_on_tip"
+assert_eq "$(git -C "$WORK" log -1 --format=%s w-mine)" "Mine w" "restack_foreign_commit"
+assert_eq "$(change_id w-mine)" "$w_id" "restack_foreign_change_id_kept"
+assert_eq "$(git -C "$WORK" config branch.w-mine.remote)" "origin" "restack_foreign_remote_kept"
+assert_eq "$(git -C "$WORK" config branch.w-mine.merge)" "refs/heads/w-mine" "restack_foreign_merge_kept"
+git -C "$WORK" merge-base --is-ancestor "$(branch_oid w-mine)" HEAD
+assert_exit_ok $? "restack_foreign_in_head"
+merges=$(first_parent_merges)
+assert_contains "$merges" "w-mine" "restack_foreign_one_merge"
+assert_not_contains "$merges" "x-theirs" "restack_foreign_reached_through_own"
+assert_eq "$(git -C "$WORK" rev-list --count "$(upstream_oid)..HEAD" -- theirs1.txt)" "1" "restack_foreign_theirs_once"
+gl_capture_json status --agent
+assert_contains "$(json_line)" '"stacked_on":"x-theirs"' "restack_foreign_stacked_on"
+gl_capture restack w-mine --on x-theirs
+assert_exit_fail "$CODE" "restack_foreign_again_fail"
+assert_contains "$OUT" "already sits on x-theirs" "restack_foreign_again_msg"
+
+describe "restack without --on moves an own branch off the foreign tip to the base"
+gl_capture restack w-mine
+assert_exit_ok "$CODE" "restack_off_foreign_ok"
+assert_contains "$OUT" "Moved w-mine onto the base" "restack_off_foreign_msg"
+assert_eq "$(branch_oid x-theirs)" "$THEIRS_TIP" "restack_off_foreign_tip_unchanged"
+assert_eq "$(git -C "$WORK" rev-parse w-mine~1)" "$(upstream_oid)" "restack_off_foreign_on_base"
+assert_eq "$(change_id w-mine)" "$w_id" "restack_off_foreign_change_id_kept"
+assert_eq "$(git -C "$WORK" config branch.w-mine.remote)" "origin" "restack_off_foreign_remote_kept"
+assert_eq "$(git -C "$WORK" config branch.w-mine.merge)" "refs/heads/w-mine" "restack_off_foreign_merge_kept"
+git -C "$WORK" merge-base --is-ancestor "$THEIRS_TIP" HEAD
+assert_exit_ok $? "restack_off_foreign_still_woven"
+merges=$(first_parent_merges)
+assert_contains "$merges" "x-theirs" "restack_off_foreign_own_merge"
+assert_contains "$merges" "w-mine" "restack_off_foreign_mine_merged"
+
+describe "restack refuses a foreign branch"
+before=$(head_hash)
+gl_capture restack x-theirs --on w-mine
+assert_exit_fail "$CODE" "restack_foreign_branch_fail"
+assert_contains "$OUT" "Branch x-theirs is foreign" "restack_foreign_branch_msg"
+gl_capture restack x-theirs
+assert_exit_fail "$CODE" "restack_foreign_branch_base_fail"
+assert_eq "$(head_hash)" "$before" "restack_foreign_branch_untouched"
+assert_eq "$(branch_oid x-theirs)" "$THEIRS_TIP" "restack_foreign_branch_tip_unchanged"
+
+describe "restack of the own branch on a foreign tip onto an own branch keeps the foreign one woven"
+setup_stacked
+gl_capture restack y-mine --on g-own
+assert_exit_ok "$CODE" "restack_foreign_to_own_ok"
+assert_eq "$(git -C "$WORK" rev-parse y-mine~1)" "$(branch_oid g-own)" "restack_foreign_to_own_on_own"
+assert_eq "$(branch_oid x-theirs)" "$THEIRS_TIP" "restack_foreign_to_own_tip_unchanged"
+git -C "$WORK" merge-base --is-ancestor "$THEIRS_TIP" HEAD
+assert_exit_ok $? "restack_foreign_to_own_still_woven"
+assert_contains "$(first_parent_merges)" "x-theirs" "restack_foreign_to_own_foreign_merge"
+
 # A colleague's stack x-p0 <- x-p1, with x-p4 on x-p1, merged foreign lowest
 # first, and y-mine on x-p1: x-p4 holds x-p1's commits, so x-p1 cannot leave.
 describe "unmerge of a foreign branch with a foreign branch stacked on it is refused"
@@ -693,6 +758,33 @@ assert_exit_ok "$CODE" "inner_foreign_commit_ok"
 assert_eq "$(git -C "$WORK" rev-parse y-mine~1)" "$(branch_oid x-a)" "inner_foreign_commit_on_tip"
 gl_capture update
 assert_exit_ok "$CODE" "inner_foreign_update_ok"
+
+describe "a colleague's lower branch tracked after the upper one names the recovery"
+setup_colleague_stack
+create_feature_branch g-own
+switch_to g-own
+commit_file "Own one" "own1.txt"
+switch_to integration
+weave_branch g-own
+gl merge --foreign origin/x-a > /dev/null 2>&1
+git -C "$WORK" branch -q --track x-b origin/x-b
+gl_capture restack g-own --on x-b
+assert_exit_fail "$CODE" "colleague_stack_refused"
+assert_contains "$OUT" "Foreign branch x-a is built on branch x-b" "colleague_stack_cause"
+assert_contains "$OUT" "Delete x-b with git branch -D x-b, then unmerge x-a and merge both with --foreign, lowest first" "colleague_stack_remedy"
+assert_not_contains "$OUT" "clear its mark" "colleague_stack_no_unmark_remedy"
+git -C "$WORK" branch -D -q x-b
+gl_capture unmerge x-a -y
+assert_exit_ok "$CODE" "colleague_stack_unmerge_ok"
+gl_capture merge --foreign origin/x-b
+assert_exit_ok "$CODE" "colleague_stack_merge_lower_ok"
+gl_capture merge --foreign x-a
+assert_exit_ok "$CODE" "colleague_stack_merge_upper_ok"
+gl_capture restack g-own --on x-b
+assert_exit_ok "$CODE" "colleague_stack_restack_ok"
+assert_eq "$(git -C "$WORK" rev-parse g-own~1)" "$(git -C "$WORK" rev-parse origin/x-b)" "colleague_stack_restack_on_lower"
+assert_eq "$(branch_oid x-b)" "$(git -C "$WORK" rev-parse origin/x-b)" "colleague_stack_lower_kept"
+assert_eq "$(branch_oid x-a)" "$(git -C "$WORK" rev-parse origin/x-a)" "colleague_stack_upper_kept"
 
 describe "push of an own stack cuts an own ref at the foreign tip"
 setup_stacked

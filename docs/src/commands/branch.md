@@ -4,7 +4,7 @@ Create a feature branch, empty or from existing commits.
 
 **Alias:** `br`
 
-To start a branch with a new commit, [`commit -b <name>`](commit.md) is usually simpler. To bring in a branch that already exists, use [`merge`](merge.md).
+To start a branch with a new commit, [`commit -b <name>`](commit.md) is usually simpler. To bring in a branch that already exists, use [`merge`](merge.md). To move one onto another branch, use [`restack`](restack.md).
 
 ## Usage
 

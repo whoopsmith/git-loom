@@ -4,7 +4,7 @@
 
 ## CLI
 
-`branch` has alias `br` and no subcommands, so it reserves no branch names. Weaving and unweaving are the top-level `merge` and `unmerge`.
+`branch` has alias `br` and no subcommands, so it reserves no branch names. Weaving and unweaving are the top-level `merge` and `unmerge`, moving a woven branch is `restack`.
 
 ### Branch
 
@@ -33,6 +33,24 @@ git-loom unmerge [branch] [-y]
 ```
 
 Accept a branch name/short ID or show a picker. Rebase the branch's commits out of integration while preserving its ref at its original commits. Error unless it is currently woven. A branch at the same commit as other woven branches shares their section, so they leave with it: the success message (and the TUI's confirmation) names them all. Error for a branch stacked inside another's section, whose commits leave only with the outer branch: unmerge that one first. The picker leaves such branches out. A foreign branch leaves with every merge of it, and loses its mark; own branches stacked on it move onto the base once confirmed, which `-y` skips; refused while a merged tip its ref moved off holds commits nothing it leaves holds (Spec 025).
+
+### Restack
+
+```bash
+git-loom restack <branch> [--on <branch>]
+```
+
+Move a woven branch onto the tip of another woven branch, or onto the base without `--on`, in one weave rebase. Both arguments resolve as branch names or short IDs and MUST be woven; a hidden branch is a valid target (Spec 001). What moves is the branch's own commits, every branch at its tip, and every layer stacked above it, unnamed commits included. The branches below it keep their commits and their own merge. A target with layers above it gets the moved stack under them, as a commit moved to a stacked branch does (Spec 004).
+
+Refs move through the rebase (`update-ref`), never by delete and recreate: every branch keeps its name and `branch.<name>.*` config, and every commit keeps its message and persistent ID (Spec 002).
+
+Each resulting merge sits at or below the merge that held its content before, so a loose commit above never loses content it was built on.
+
+A foreign branch is never moved, and as a target its tip takes the moved stack without being rewritten (Spec 025, Stacking own branches).
+
+Error, before anything is rewritten, for a foreign branch (Spec 025), the branch itself as target, a target that moves with it (at its tip or stacked above it), a branch already on that target or already on the base, and a non-woven branch or target.
+
+`restack` is not resumable: a conflict, or a moved commit replaying empty, aborts the rebase and restores the original state (Spec 004).
 
 ## Creation and ownership
 
@@ -91,4 +109,6 @@ git-loom branch feature-auth                 # at base
 git-loom branch feature-b --on feature-a     # at feature-a tip
 git-loom merge --all                         # picker includes remote-only refs
 git-loom unmerge feature-auth                # ref survives
+git-loom restack feature-b --on feature-c    # feature-b and its layers onto feature-c
+git-loom restack feature-b                   # back onto the base
 ```

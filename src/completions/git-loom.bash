@@ -8,7 +8,7 @@
 __git_loom_commands="init update push pr agent
 add
 commit fold amend fixup mv rub absorb split swap reword drop rm
-branch merge unmerge switch worktree
+branch merge unmerge restack switch worktree
 status tui gui show diff trace
 continue abort"
 
@@ -102,6 +102,7 @@ __git_loom_candidates() {
         branch) flags="--on" ;;
         merge) flags="-a --all --foreign" ;;
         unmerge) flags="-y --yes" ;;
+        restack) flags="--on" ;;
         worktree)
             if [[ -z $nested && $cur != -* ]]; then
                 echo "new list ls drop rm path"

@@ -52,6 +52,7 @@ Mutations MUST remain repository-free until serialization/execution.
 | Edit commit | Mark it `Edit`. |
 | Add branch section / merge | Add corresponding topology, including an empty/new branch. |
 | Weave branch | Move non-woven integration commits to a new section and add its merge before the first remaining pick (all were built on the target), after every merge entry otherwise. |
+| Move branch stack | Take a branch's commits and every layer above it out of its section, the rest staying as a section with its own merge, and append them to the target's tip (whose refs stay on its last commit), insert them after a stacked target's tip, or give them a section on the base. A pinned target (Spec 025) is never appended to: they get a section on its tip, and its merge gives way to theirs. Each merge stays at or below the one that held its content. |
 | Replace branch commits | Replace a section's commits with others (its remote version, Spec 010); refused for a section carrying any other ref, co-located or inner, which the new commits could not place. |
 
 ### Move commit
@@ -74,7 +75,7 @@ Git takes the todo from its sequence editor, which is the running executable cal
 Conflict policy belongs to the caller, except for a stop `rerere` resolved in full under `rerere.autoUpdate`: every weave rebase carries past that one itself (Spec 014), so no caller ever sees it.
 
 - Resumable owners (`update`, `commit`, `absorb`, `drop commit`, `swap`, `merge`, supported `reword` replay, and simple supported `fold` paths) return `Stopped`, save `.git/loom/state.json`, and allow `loom continue` or `loom abort`.
-- Out-of-scope paths (including `split`, excluded `fold` paths, and non-pausing reword failures) explicitly abort and restore the original repository. Reword's supported replay conflict is governed by Spec 003.
+- Out-of-scope paths (including `split`, `restack`, excluded `fold` paths, and non-pausing reword failures) explicitly abort and restore the original repository. Reword's supported replay conflict is governed by Spec 003.
 
 A rebase carrying `edit` steps MUST halt on a commit that replays empty (`--empty=stop`, spelled `ask` before Git 2.45). Under `--empty=drop` Git discards a commit whose changes the new base already has while still honoring its `edit` line, stopping on the commit below, and the caller rewrites that one and loses the target. A rebase whose result the caller reports MUST halt the same way, for every commit it reads back through a ref following it (`update-ref`, `_loom-track`) or counts: dropping that commit slides its ref onto the commit below, which the caller then reports as the one the user moved.
 
@@ -89,6 +90,7 @@ A pause MUST still be verified before anything is rewritten: the commit git reco
 | drop (Spec 008) | drop commit/branch |
 | fold (Spec 007) | fixup/move/edit; add section/merge |
 | reword (Spec 003), split (Spec 013) | edit commit |
+| restack (Spec 005) | move branch stack |
 | swap (Spec 015) | reorder commits/branch sections |
 | absorb (Spec 012) | fixup commit |
 | update (Spec 010) | replace branch commits; drop commits already upstream |

@@ -88,6 +88,14 @@ pub struct Weave {
     pub foreign: Boundary,
 }
 
+/// What [`Weave::move_branch`] moved: the branches, bottom first, and the
+/// commits, oldest first.
+#[derive(Debug)]
+pub struct MovedStack {
+    pub branches: Vec<String>,
+    pub commits: Vec<Oid>,
+}
+
 /// Side of the anchor commit a relative move lands on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Position {
@@ -1322,6 +1330,264 @@ impl Weave {
         });
 
         self.add_merge(branch_name.to_string(), None, None);
+    }
+
+    /// Move `branch` with the branches at its tip and every layer stacked on
+    /// it onto the tip of `onto`, or onto the base for `None` (Spec 005).
+    ///
+    /// The branches below `branch` keep their commits, section and merge. A
+    /// stacked (inner) target keeps its layers above the moved ones, as a
+    /// commit moved to an inner branch does. Each merge stays at or below the
+    /// one that carried its content, so no loose commit above loses content it
+    /// was built on.
+    ///
+    /// A foreign branch's pinned section is never rewritten (Spec 025): a stack
+    /// moved onto it gets a section of its own stacked on the pinned tip, and
+    /// a foreign branch left reached by nothing keeps a merge of its own.
+    pub fn move_branch(&mut self, branch: &str, onto: Option<&str>) -> Result<MovedStack> {
+        let (src, tip) = self.branch_tip(branch).ok_or_else(|| {
+            anyhow::anyhow!("Branch `{branch}` is not woven into the integration branch")
+        })?;
+        if self.branch_sections[src].pinned_tip.is_some() {
+            bail!("Branch `{branch}` has no commits of its own to move");
+        }
+        let start = self.branch_sections[src].commits[..tip]
+            .iter()
+            .rposition(|c| !c.update_refs.is_empty())
+            .map_or(0, |i| i + 1);
+        let src_base = self.branch_sections[src].reset_target.clone();
+        let target = match onto {
+            None if start == 0 && src_base == ONTO_LABEL => {
+                bail!("Branch `{branch}` already sits on the base")
+            }
+            None => None,
+            Some(name) => {
+                let (t, pos) = self.branch_tip(name).ok_or_else(|| {
+                    anyhow::anyhow!("Branch `{name}` is not woven into the integration branch")
+                })?;
+                if name == branch {
+                    bail!("Cannot move `{branch}` onto itself");
+                }
+                if t == src && pos >= start {
+                    bail!(
+                        "Cannot move `{branch}` onto `{name}`, which moves with it\n\
+                         Pick a branch outside the stack `{branch}` starts"
+                    );
+                }
+                let on_pin = start == 0
+                    && self.branch_sections[t].pinned_tip.is_some()
+                    && src_base == self.branch_sections[t].label;
+                if (t == src && pos + 1 == start) || on_pin {
+                    bail!("Branch `{branch}` already sits on `{name}`");
+                }
+                let at_tip = self.branch_sections[t]
+                    .branch_names
+                    .iter()
+                    .any(|n| n == name);
+                Some((t, pos, at_tip))
+            }
+        };
+
+        let src_label = self.branch_sections[src].label.clone();
+        let mut src_merge = self.merge_index(&src_label)?;
+        // A foreign branch reached only through the whole moved section keeps
+        // a merge of its own, so it stays woven (Spec 025).
+        if start == 0 && src_base != ONTO_LABEL && self.pin_reached_only_by(&src_base, &src_label) {
+            self.integration_line.insert(
+                src_merge,
+                IntegrationEntry::Merge {
+                    original_oid: None,
+                    label: src_base.clone(),
+                },
+            );
+            src_merge += 1;
+        }
+        let section = &self.branch_sections[src];
+        let moved = MovedStack {
+            branches: section.commits[start..]
+                .iter()
+                .flat_map(|c| c.update_refs.iter())
+                .chain(&section.branch_names)
+                .cloned()
+                .collect(),
+            commits: section.commits[start..].iter().map(|c| c.oid).collect(),
+        };
+
+        // Onto the base or a pinned tip, the stack is a section of its own.
+        let new_base = match target {
+            None => Some(ONTO_LABEL.to_string()),
+            Some((t, _, _)) if self.branch_sections[t].pinned_tip.is_some() => {
+                Some(self.branch_sections[t].label.clone())
+            }
+            Some(_) => None,
+        };
+        if let Some(new_base) = new_base {
+            let t_merge = self.integration_line.iter().position(
+                |e| matches!(e, IntegrationEntry::Merge { label, .. } if *label == new_base),
+            );
+            let lower = if start == 0 {
+                self.branch_sections[src].reset_target = new_base;
+                None
+            } else {
+                let section = &mut self.branch_sections[src];
+                let block = section.commits.split_off(start);
+                let top_names = std::mem::take(&mut section.branch_names);
+                section.branch_names = std::mem::take(&mut section.commits[start - 1].update_refs);
+                section.label = section.branch_names[0].clone();
+                let lower = section.label.clone();
+                self.branch_sections.push(BranchSection {
+                    reset_target: new_base,
+                    commits: block,
+                    label: src_label.clone(),
+                    branch_names: top_names,
+                    pinned_tip: None,
+                    parked: Vec::new(),
+                });
+                Some(lower)
+            };
+            // The foreign branch's own merge gives way to the stack's, as
+            // `commit -b` onto its tip does (Spec 025).
+            match (t_merge, lower) {
+                (Some(t_merge), lower) => {
+                    self.place_moved_merges(src_merge, t_merge, src_label, lower)
+                }
+                (None, Some(lower)) => self.integration_line.insert(
+                    src_merge,
+                    IntegrationEntry::Merge {
+                        original_oid: None,
+                        label: lower,
+                    },
+                ),
+                (None, None) => {}
+            }
+            return Ok(moved);
+        }
+
+        let (t, pos, at_tip) = target.expect("a move onto the base returned above");
+        let section = &mut self.branch_sections[src];
+        let mut block = section.commits.split_off(start);
+        let top_names = std::mem::take(&mut section.branch_names);
+        // What stays below becomes a section named by the branches at its tip.
+        let lower = (start > 0).then(|| {
+            section.branch_names = std::mem::take(&mut section.commits[start - 1].update_refs);
+            section.label = section.branch_names[0].clone();
+            section.label.clone()
+        });
+        let t_label = self.branch_sections[t].label.clone();
+        let ts = &mut self.branch_sections[t];
+        if at_tip {
+            let names = std::mem::replace(&mut ts.branch_names, top_names);
+            ts.commits
+                .last_mut()
+                .expect("a branch tip is a commit")
+                .update_refs
+                .extend(names);
+            ts.commits.extend(block);
+            ts.label = src_label;
+        } else {
+            block
+                .last_mut()
+                .expect("a branch owns its tip")
+                .update_refs
+                .extend(top_names);
+            ts.commits.splice(pos + 1..pos + 1, block);
+        }
+        let combined = ts.label.clone();
+        if t == src {
+            self.integration_line[src_merge] = IntegrationEntry::Merge {
+                original_oid: None,
+                label: combined,
+            };
+        } else {
+            let t_merge = self.merge_index(&t_label)?;
+            self.place_moved_merges(src_merge, t_merge, combined, lower);
+            if start == 0 {
+                self.branch_sections.remove(src);
+            }
+        }
+        Ok(moved)
+    }
+
+    /// Whether `label` is a pinned section with no merge of its own that no
+    /// section but `except` is stacked on (Spec 025).
+    fn pin_reached_only_by(&self, label: &str, except: &str) -> bool {
+        self.branch_sections
+            .iter()
+            .any(|s| s.label == label && s.pinned_tip.is_some())
+            && !self
+                .integration_line
+                .iter()
+                .any(|e| matches!(e, IntegrationEntry::Merge { label: l, .. } if l == label))
+            && !self
+                .branch_sections
+                .iter()
+                .any(|s| s.reset_target == label && s.label != except)
+    }
+
+    /// Rebuild the merges of a stack moved from the section merged at
+    /// `src_merge` onto the one merged at `t_merge`: `combined` at the lower of
+    /// the two, and `lower`, what stayed behind, where it was.
+    fn place_moved_merges(
+        &mut self,
+        src_merge: usize,
+        t_merge: usize,
+        combined: String,
+        lower: Option<String>,
+    ) {
+        let oid_of = |i: usize| match &self.integration_line[i] {
+            IntegrationEntry::Merge {
+                original_oid,
+                label,
+            } if *label == combined => *original_oid,
+            _ => None,
+        };
+        let combined_oid = oid_of(src_merge).or(oid_of(t_merge));
+        let first = src_merge.min(t_merge);
+        let old = std::mem::take(&mut self.integration_line);
+        for (i, entry) in old.into_iter().enumerate() {
+            if i != src_merge && i != t_merge {
+                self.integration_line.push(entry);
+                continue;
+            }
+            if i == first {
+                self.integration_line.push(IntegrationEntry::Merge {
+                    original_oid: combined_oid,
+                    label: combined.clone(),
+                });
+            }
+            if i == src_merge
+                && let Some(label) = &lower
+            {
+                self.integration_line.push(IntegrationEntry::Merge {
+                    original_oid: None,
+                    label: label.clone(),
+                });
+            }
+        }
+    }
+
+    /// Section and commit index of `branch`'s tip: the section's last commit
+    /// for a name at its tip, else the commit carrying it as an inner ref.
+    fn branch_tip(&self, branch: &str) -> Option<(usize, usize)> {
+        self.branch_sections
+            .iter()
+            .enumerate()
+            .find_map(|(s, section)| {
+                if section.branch_names.iter().any(|n| n == branch) {
+                    section.commits.len().checked_sub(1).map(|pos| (s, pos))
+                } else {
+                    None
+                }
+            })
+            .or_else(|| self.inner_ref_position(branch))
+    }
+
+    /// Integration-line index of the merge of the section labelled `label`.
+    fn merge_index(&self, label: &str) -> Result<usize> {
+        self.integration_line
+            .iter()
+            .position(|e| matches!(e, IntegrationEntry::Merge { label: l, .. } if l == label))
+            .ok_or_else(|| anyhow::anyhow!("Internal error: no merge for section `{label}`"))
     }
 
     /// Swap two commits in the same container: one branch section, or both on the

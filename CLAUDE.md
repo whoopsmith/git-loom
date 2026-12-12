@@ -48,7 +48,7 @@ keep it terse and normative, and do not duplicate rules, docs, or examples.
 | `specs/002-shortid.md` | Short ID generation and collision resolution; persistent commit identity (`Change-Id`) |
 | `specs/003-reword.md` | Commit reword / branch rename via short IDs |
 | `specs/004-weave.md` | Weave: structured graph model for topology-aware rebase |
-| `specs/005-branch.md` | Branch creation and weaving into integration branches |
+| `specs/005-branch.md` | Branch creation, weaving into integration branches, and restacking |
 | `specs/006-commit.md` | Commit to feature branches from the integration branch |
 | `specs/007-fold.md` | Fold: amend files, fixup commits, move commits between branches; hunk-level fold with `-p` |
 | `specs/008-drop.md` | Drop commits or branches from history |

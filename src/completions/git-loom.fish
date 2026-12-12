@@ -103,6 +103,7 @@ complete -c git-loom -n $top -f -a rm -d 'Alias of drop'
 complete -c git-loom -n $top -f -a branch -d 'Create a feature branch'
 complete -c git-loom -n $top -f -a merge -d 'Merge an existing branch into integration'
 complete -c git-loom -n $top -f -a unmerge -d 'Remove a branch from integration'
+complete -c git-loom -n $top -f -a restack -d 'Move a branch and those stacked on it onto another branch'
 complete -c git-loom -n $top -f -a switch -d 'Switch to any branch for testing (without merging)'
 complete -c git-loom -n $top -f -a worktree -d 'Manage worktrees, each with its own integration branch'
 # Inspection
@@ -174,6 +175,7 @@ complete -c git-loom -n '__git_loom_is branch' -l on -x -d 'Where the new branch
 complete -c git-loom -n '__git_loom_is merge' -s a -l all -d 'Also show remote branches'
 complete -c git-loom -n '__git_loom_is merge' -l foreign -d 'Merge as a foreign branch, never rewritten or pushed'
 complete -c git-loom -n '__git_loom_is unmerge' -s y -l yes -d 'Skip the confirmation of branches moved off a foreign branch'
+complete -c git-loom -n '__git_loom_is restack' -l on -x -d 'Woven branch to stack it on'
 
 complete -c git-loom -n "__git_loom_is worktree ''" -f -a new -d 'Create a worktree with its own integration branch'
 complete -c git-loom -n "__git_loom_is worktree ''" -f -a list -d 'List the worktrees with their short IDs'

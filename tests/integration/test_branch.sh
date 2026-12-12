@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Integration tests for: gl branch / merge / unmerge
+# Integration tests for: gl branch / merge / unmerge / restack
 set -euo pipefail
 source "$(dirname "$0")/helpers.sh"
 
@@ -273,5 +273,54 @@ describe "unmerge rejects a non-existent branch"
 setup_repo_with_remote
 gl_capture unmerge g-missing-xyz
 assert_exit_fail "$CODE" "unmerge_nonexistent_fail"
+
+
+# ── RESTACK ───────────────────────────────────────────────────────────────────
+
+# g-low → g-high stacked in one section, g-other beside it; g-high tracks a remote.
+setup_restack_repo() {
+    setup_repo_with_remote
+    create_feature_branch "g-low"
+    switch_to g-low
+    commit_file "Low work" "low.txt"
+    git -C "$WORK" branch g-high
+    switch_to g-high
+    commit_file "High work" "high.txt"
+    switch_to integration
+    create_feature_branch "g-other"
+    switch_to g-other
+    commit_file "Other work" "other.txt"
+    switch_to integration
+    weave_branch "g-high"
+    weave_branch "g-other"
+    git -C "$WORK" config branch.g-high.remote origin
+    git -C "$WORK" config branch.g-high.merge refs/heads/g-high
+}
+
+describe "restack moves a branch and its layers onto another branch, keeping tracking"
+setup_restack_repo
+write_file "wip.txt" "wip"
+gl_capture restack g-low --on g-other
+assert_exit_ok "$CODE" "restack_ok"
+assert_contains "$OUT" "Moved g-low, g-high onto g-other" "restack_msg"
+assert_eq "$(branch_oid g-other)" "$(branch_oid g-low~1)" "restack_low_on_other"
+assert_eq "$(branch_oid g-low)" "$(branch_oid g-high~1)" "restack_high_follows"
+assert_eq "origin" "$(git -C "$WORK" config branch.g-high.remote)" "restack_keeps_tracking"
+assert_file_content "wip.txt" "wip" "restack_keeps_wip"
+
+describe "restack without --on moves a stacked branch back onto the base"
+setup_restack_repo
+gl_capture restack g-high
+assert_exit_ok "$CODE" "restack_base_ok"
+assert_eq "$(upstream_oid)" "$(branch_oid g-high~1)" "restack_base_high"
+assert_eq "$(upstream_oid)" "$(branch_oid g-low~1)" "restack_base_low"
+
+describe "restack refuses a target inside the moved stack"
+setup_restack_repo
+before=$(head_hash)
+gl_capture restack g-low --on g-high
+assert_exit_fail "$CODE" "restack_cycle_fail"
+assert_contains "$OUT" "which moves with it" "restack_cycle_msg"
+assert_eq "$before" "$(head_hash)" "restack_cycle_untouched"
 
 pass

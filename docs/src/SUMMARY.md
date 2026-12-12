@@ -41,6 +41,7 @@
 - [branch](commands/branch.md)
 - [merge](commands/merge.md)
 - [unmerge](commands/unmerge.md)
+- [restack](commands/restack.md)
 - [switch](commands/switch.md)
 - [worktree](commands/worktree.md)
 - [status](commands/status.md)

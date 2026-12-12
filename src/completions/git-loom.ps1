@@ -34,6 +34,7 @@ $_gitLoomCompleter = {
         @{ Name = 'branch'; Description = 'Create a feature branch' },
         @{ Name = 'merge'; Description = 'Merge an existing branch into integration' },
         @{ Name = 'unmerge'; Description = 'Remove a branch from integration' },
+        @{ Name = 'restack'; Description = 'Move a branch and those stacked on it onto another branch' },
         @{ Name = 'switch'; Description = 'Switch to any branch for testing (without merging)' },
         @{ Name = 'worktree'; Description = 'Manage worktrees, each with its own integration branch' },
         # Inspection
@@ -264,6 +265,11 @@ $_gitLoomCompleter = {
             $subFlags = @(
                 @{ Name = '-y'; Description = 'Skip the confirmation of branches moved off a foreign branch' },
                 @{ Name = '--yes'; Description = 'Skip the confirmation of branches moved off a foreign branch' }
+            )
+        }
+        'restack' {
+            $subFlags = @(
+                @{ Name = '--on'; Description = 'Woven branch to stack it on' }
             )
         }
         'worktree' {
