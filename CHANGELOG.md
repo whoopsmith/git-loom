@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.4.0+whoop.1 - 2026-12-22
+
+Changes since v1.4.0.
+
+### feat
+
+- foreign: keep foreign merges below own branches
+- restack: move a branch and its stack onto another branch
+- foreign: move own branches off a foreign branch on unmerge
+- foreign: drop a foreign branch that landed with new hashes
+- foreign: weave in colleagues' branches without rewriting them
+
+### fix
+
+- push: leave a stack holding a landed PR before retargeting
+
 ## [1.4.0](https://github.com/narnaud/git-loom/compare/v1.3.0...v1.4.0) (2026-12-13)
 
 

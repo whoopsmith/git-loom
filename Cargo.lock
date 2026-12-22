@@ -1841,7 +1841,7 @@ dependencies = [
 
 [[package]]
 name = "git-loom"
-version = "1.4.0"
+version = "1.4.0+whoop.1"
 dependencies = [
  "anyhow",
  "chrono",
