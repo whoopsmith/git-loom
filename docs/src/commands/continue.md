@@ -32,7 +32,7 @@ git add src/shared.rs && git loom continue
 
 If your resolution leaves a commit with no changes, git drops it, and the command still reports success as if the commit had survived: `commit` names the commit below as the one it created. `git reflog` still has the dropped commit. A change you were folding or absorbing is not lost this way: see [When Things Go Off Script](../guides/conflict-resolution.md#when-things-go-off-script).
 
-If you already finished the rebase yourself with `git rebase --continue`, `loom continue` still completes the loom command.
+If you already finished the rebase yourself with `git rebase --continue`, `loom continue` still completes the loom command. If you ended a paused `restack` or `unmerge` with `git rebase --abort`, `loom continue` is refused: run [`abort`](abort.md).
 
 Continuing a [`merge`](merge.md) puts your set-aside uncommitted changes back over it; if they conflict, it pauses again for you to resolve them.
 
@@ -44,12 +44,14 @@ To give up instead, run [`abort`](abort.md). The [conflict guide](../guides/conf
 |---------------------|-------------------------|
 | `update` | `split` |
 | `commit` | `branch` |
-| `absorb` | `unmerge` |
-| `swap` | `drop` of a branch |
-| `merge` | `fold` moving several commits, `-c`, a commit file (`pop:0`), or a commit's hunks (`-p`) |
-| `reword` of a commit | `restack` |
+| `absorb` | `drop` of a branch |
+| `swap` | `fold` moving several commits, `-c`, a commit file (`pop:0`), or a commit's hunks (`-p`) |
+| `merge` | |
+| `reword` of a commit | |
 | `drop` of a commit | |
 | `fold` amending (`-p` included) or fixing up a commit, moving one commit, uncommitting a commit | |
+| `restack` | |
+| `unmerge` | |
 
 A command that rolls back leaves the repository as it was before you ran it.
 

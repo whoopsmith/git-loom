@@ -24,6 +24,8 @@ The following commands support resumable conflict handling:
   - `fold_commit_to_branch`
   - `fold_commit_to_unstaged` non-HEAD path (single rebase boundary only)
 - `swap`
+- `restack`
+- `unmerge`
 - `merge` (its state is saved before the merge starts, Spec 005)
 
 ## Out-of-Scope Commands
@@ -201,6 +203,7 @@ check before each action (Spec 020).
 - `branch`
 - `merge`
 - `unmerge`
+- `restack`
 - `push`
 - `init`
 - `reword`
@@ -529,6 +532,38 @@ its result tree, never the resolution that produced it.
 Aborting needs no `rollback` field other than `saved_staged_patch`: the amend is
 made inside the rebase, so `git rebase --abort` discards it along with
 everything else.
+
+### `restack` context
+
+```json
+{
+  "branch_name": "<integration branch>",
+  "head_log_len": "<entries in HEAD's reflog when saved, a number>",
+  "branches": ["<moved branch, bottom first>"],
+  "onto": "<target branch, or null for the base>"
+}
+```
+
+After continue: restores pre-existing staged changes, prints the restack success
+message. The moved commits are in `protect`. Like `unmerge`, it first applies
+`update`'s landed test (`loom continue`, step 4): a rebase that did not finish
+is refused with `The restack has not landed` (or `The unmerge has not landed`),
+nothing changes, and the state file stays for `loom abort`.
+
+### `unmerge` context
+
+```json
+{
+  "branch_name": "<integration branch>",
+  "head_log_len": "<entries in HEAD's reflog when saved, a number>",
+  "leaving": ["<branch leaving the integration branch>"],
+  "moving": ["<own branch moved off a foreign one onto the base>"]
+}
+```
+
+After continue: restores pre-existing staged changes, clears the foreign marks
+of the leaving branches (Spec 025), prints the unmerge success messages. The
+marks stay until then, so an abort has none to set again.
 
 ### `merge` context
 

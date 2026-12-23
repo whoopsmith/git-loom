@@ -41,4 +41,4 @@ git loom restack feature-b
 
 ## Conflicts
 
-If the move conflicts, `restack` rolls back and leaves everything as it was.
+If the move conflicts, `restack` pauses. Resolve and stage the files, then run [`loom continue`](continue.md), which pauses again on a later conflict, or [`loom abort`](abort.md) to return to before the move.

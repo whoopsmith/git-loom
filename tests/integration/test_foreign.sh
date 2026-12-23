@@ -1556,4 +1556,73 @@ assert_eq "$(merge_order)" "g-own x-theirs " "below_unmerge_order"
 git -C "$WORK" merge-base --is-ancestor "$THEIRS_TIP" HEAD
 assert_exit_ok $? "below_unmerge_foreign_woven"
 
+# g-low (three commits) with g-top stacked on it and g-co at its tip, woven
+# over the foreign x-theirs; g-low's third commit and x-theirs both create
+# clash.txt, resolved in g-top's merge.
+setup_restack_conflict() {
+    setup_foreign
+    git -C "$OTHER" checkout -q x-theirs
+    commit_file_in "$OTHER" "Theirs clash" "clash.txt"
+    git -C "$OTHER" push -q origin x-theirs
+    THEIRS_TIP=$(git -C "$OTHER" rev-parse HEAD)
+    git -C "$WORK" fetch -q origin
+    gl merge --foreign origin/x-theirs > /dev/null 2>&1
+
+    git -C "$WORK" checkout -q -b g-low "$(upstream_oid)"
+    commit_file "Low one" "low1.txt"
+    commit_file "Low two" "low2.txt"
+    commit_file "Low three" "clash.txt"
+    git -C "$WORK" branch g-co
+    git -C "$WORK" checkout -q -b g-top
+    commit_file "Top one" "top1.txt"
+    switch_to integration
+    git -C "$WORK" merge -q --no-ff --no-edit g-top > /dev/null 2>&1 || true
+    write_file clash.txt "woven"
+    git -C "$WORK" add clash.txt
+    git -C "$WORK" commit -q --no-edit
+
+    write_file wip.txt "wip"
+    write_file staged.txt "staged"
+    git -C "$WORK" add staged.txt
+    REFS_BEFORE=$(git -C "$WORK" for-each-ref --format='%(refname) %(objectname)' refs/heads)
+}
+
+describe "restack: conflict pauses; continue finishes the move onto the foreign branch"
+setup_restack_conflict
+gl_capture_json restack g-low --on x-theirs --agent
+assert_exit_ok "$CODE" "restack_pause_ok"
+assert_contains "$(json_line)" '"status":"paused"' "restack_pause_status"
+assert_contains "$(json_line)" 'loom restack' "restack_pause_message"
+assert_contains "$(json_line)" 'loom continue' "restack_pause_hint"
+assert_state_file "restack_pause_state"
+assert_rebase_in_progress "restack_pause_rebase"
+write_file clash.txt "resolved"
+git -C "$WORK" add clash.txt
+gl_capture continue
+assert_exit_ok "$CODE" "restack_continue_ok"
+assert_contains "$OUT" "Moved g-co, g-low, g-top onto x-theirs" "restack_continue_msg"
+assert_no_state_file "restack_continue_state"
+assert_eq "$(branch_oid x-theirs)" "$THEIRS_TIP" "restack_continue_foreign_untouched"
+assert_eq "$(git -C "$WORK" rev-parse g-low~3)" "$THEIRS_TIP" "restack_continue_on_tip"
+assert_eq "$(branch_oid g-co)" "$(branch_oid g-low)" "restack_continue_colocated"
+assert_eq "$(git -C "$WORK" rev-parse g-top~1)" "$(branch_oid g-low)" "restack_continue_top_follows"
+assert_eq "$(git -C "$WORK" config --bool branch.x-theirs.loomForeign)" "true" "restack_continue_marked"
+assert_file_content "clash.txt" "resolved" "restack_continue_content"
+assert_file_content "wip.txt" "wip" "restack_continue_wip"
+assert_contains "$(git -C "$WORK" diff --cached --name-only)" "staged.txt" "restack_continue_staged"
+
+describe "restack: conflict pauses; abort restores everything"
+setup_restack_conflict
+gl_capture restack g-low --on x-theirs
+assert_exit_ok "$CODE" "restack_abort_pause_ok"
+assert_state_file "restack_abort_state"
+gl_capture abort
+assert_exit_ok "$CODE" "restack_abort_ok"
+assert_no_state_file "restack_abort_state_gone"
+assert_no_rebase_in_progress "restack_abort_rebase_gone"
+assert_eq "$(git -C "$WORK" for-each-ref --format='%(refname) %(objectname)' refs/heads)" "$REFS_BEFORE" "restack_abort_refs"
+assert_eq "$(git -C "$WORK" config --bool branch.x-theirs.loomForeign)" "true" "restack_abort_marked"
+assert_file_content "wip.txt" "wip" "restack_abort_wip"
+assert_contains "$(git -C "$WORK" diff --cached --name-only)" "staged.txt" "restack_abort_staged"
+
 pass

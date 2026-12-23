@@ -37,13 +37,13 @@ fn unmerge_removes_branch_from_integration() {
 
 /// When replaying integration commits on top of the merge-base after removing a
 /// woven branch, a conflict can occur if those commits depended on the branch's
-/// content.  The rebase must be aborted automatically and the error propagated.
+/// content.  The unmerge pauses, and `loom abort` returns to before it.
 ///
 /// Conflict setup: feature-a creates `shared.txt`; integration commit B modifies
 /// it.  Unmerging feature-a requires replaying B on the merge-base (which has no
 /// `shared.txt`) → delete/modify conflict.
 #[test]
-fn unmerge_conflict_aborts() {
+fn unmerge_conflict_pauses_and_aborts() {
     let test_repo = TestRepo::new_with_remote();
 
     // feature-a creates shared.txt
@@ -58,28 +58,18 @@ fn unmerge_conflict_aborts() {
     test_repo.stage_files(&["shared.txt"]);
     test_repo.commit_staged("Commit B");
 
-    let result = test_repo.in_dir(|| super::run(Some("feature-a".to_string()), false));
+    let head = test_repo.head_oid();
 
-    assert!(
-        result.is_err(),
-        "unmerge should fail when the rebase conflicts"
-    );
+    test_repo
+        .in_dir(|| super::run(Some("feature-a".to_string()), false))
+        .expect("a conflict pauses");
 
-    // The rebase must be fully aborted — no stale git rebase state.
-    assert!(
-        !crate::git::rebase_is_in_progress(test_repo.repo.path()),
-        "rebase should be aborted, not left paused"
-    );
-    // No loom state file should be left behind.
-    assert!(
-        !test_repo
-            .repo
-            .path()
-            .join("loom")
-            .join("state.json")
-            .exists(),
-        "no loom state should be written for a non-resumable command"
-    );
+    let git_dir = test_repo.repo.path();
+    assert!(crate::git::rebase_is_in_progress(git_dir));
+    crate::resume::abort_cmd(&test_repo.workdir(), git_dir).unwrap();
+    assert!(!crate::git::rebase_is_in_progress(git_dir));
+    assert!(!git_dir.join("loom").join("state.json").exists());
+    assert_eq!(test_repo.head_oid(), head);
 }
 
 /// Two refs at one woven tip share a section, which takes both out: the
@@ -421,10 +411,9 @@ fn unmerge_of_a_foreign_branch_moves_every_own_layer_on_it_to_the_base() {
     assert!(!crate::core::foreign::is_foreign(&test_repo.repo, "theirs"));
 }
 
-/// Y1 changes T1's file, so it cannot replay without T1: the unmerge rolls
-/// back and leaves the foreign branch woven and marked.
-#[test]
-fn unmerge_of_a_foreign_branch_whose_own_stack_conflicts_without_it_changes_nothing() {
+/// Y1 changes T1's file, so it cannot replay without T1: the unmerge pauses,
+/// and the mark stays until it is finished.
+fn paused_foreign_unmerge() -> (TestRepo, git2::Oid, git2::Oid) {
     let test_repo = TestRepo::new_with_remote();
     let base = test_repo.find_remote_branch_target("origin/main");
     let theirs = test_repo.branch_with_commits("theirs", base, &["T1"]);
@@ -436,24 +425,58 @@ fn unmerge_of_a_foreign_branch_whose_own_stack_conflicts_without_it_changes_noth
     test_repo.merge_no_ff("y-mine");
     let head = test_repo.head_oid();
 
-    let err = test_repo
+    test_repo
         .in_dir(|| super::run(Some("theirs".to_string()), true))
-        .unwrap_err()
-        .to_string();
+        .expect("a conflict pauses");
 
-    assert!(err.contains("conflicts"), "{err}");
+    assert!(crate::git::rebase_is_in_progress(test_repo.repo.path()));
+    assert!(crate::core::foreign::is_foreign(&test_repo.repo, "theirs"));
+    (test_repo, head, y1)
+}
+
+#[test]
+fn unmerge_conflict_abort_keeps_the_foreign_branch_woven_and_marked() {
+    let (test_repo, head, y1) = paused_foreign_unmerge();
+
+    crate::resume::abort_cmd(&test_repo.workdir(), test_repo.repo.path()).unwrap();
+
     assert_eq!(test_repo.head_oid(), head);
     assert_eq!(test_repo.get_branch_target("y-mine"), y1);
     assert!(crate::core::foreign::is_foreign(&test_repo.repo, "theirs"));
+}
+
+#[test]
+fn unmerge_continue_after_git_rebase_abort_is_refused_and_keeps_the_mark() {
+    let (test_repo, head, y1) = paused_foreign_unmerge();
+    let (workdir, git_dir) = (test_repo.workdir(), test_repo.repo.path());
+    crate::git::rebase_abort(&workdir).unwrap();
+
+    let err = crate::resume::continue_cmd(&workdir, git_dir)
+        .unwrap_err()
+        .to_string();
+
+    assert!(err.contains("has not landed"), "{err}");
+    assert_eq!(test_repo.head_oid(), head);
+    assert_eq!(test_repo.get_branch_target("y-mine"), y1);
+    assert!(crate::core::foreign::is_foreign(&test_repo.repo, "theirs"));
+    assert!(git_dir.join("loom").join("state.json").exists());
+    crate::resume::abort_cmd(&workdir, git_dir).unwrap();
+    assert_eq!(test_repo.head_oid(), head);
+}
+
+#[test]
+fn unmerge_conflict_continue_moves_the_stack_and_clears_the_mark() {
+    let (test_repo, _, _) = paused_foreign_unmerge();
+    test_repo.write_file("T1.txt", "resolved");
+    test_repo.stage_files(&["T1.txt"]);
+
+    crate::resume::continue_cmd(&test_repo.workdir(), test_repo.repo.path()).unwrap();
+
+    let base = test_repo.find_remote_branch_target("origin/main");
+    let y = test_repo.get_branch_target("y-mine");
     assert!(!crate::git::rebase_is_in_progress(test_repo.repo.path()));
-    assert!(
-        !test_repo
-            .repo
-            .path()
-            .join("loom")
-            .join("state.json")
-            .exists()
-    );
+    assert_eq!(test_repo.find_commit(y).parent_id(0).unwrap(), base);
+    assert!(!crate::core::foreign::is_foreign(&test_repo.repo, "theirs"));
 }
 
 /// A colleague's stack with a second foreign branch on its middle one, and

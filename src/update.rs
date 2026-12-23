@@ -465,7 +465,7 @@ pub fn after_continue(
     let ctx: UpdateContext = transaction::resume_context(context, Resumable::Update)?;
     // Finishing an update that never rebased would move foreign refs off
     // the own branches stacked on them (Spec 014).
-    if landed(workdir, &ctx)? == Some(false) {
+    if landed(workdir, &ctx.branch_name, ctx.head_log_len)? == Some(false) {
         bail!("The update has not landed\nRun `loom abort`, then `loom update` again");
     }
     git::restore_staged_after_rebase(workdir, &rollback.saved_staged_patch);
@@ -478,20 +478,24 @@ pub fn after_continue(
 /// in progress: there is nothing to restore it from (Spec 014).
 pub fn refuse_landed_abort(workdir: &Path, context: &serde_json::Value) -> Result<()> {
     let ctx: UpdateContext = transaction::resume_context(context, Resumable::Update)?;
-    if landed(workdir, &ctx)? == Some(true) {
+    if landed(workdir, &ctx.branch_name, ctx.head_log_len)? == Some(true) {
         bail!("The update has already landed\nRun `loom continue` to finish it");
     }
     Ok(())
 }
 
-/// Whether this update's rebase finished: the first rebase HEAD's reflog
+/// Whether the rebase of a paused `update`, `restack` or `unmerge` finished: the first rebase HEAD's reflog
 /// records after the state was saved ended returning to the integration
 /// branch, not aborted or left for another rebase. The integration tip is no
 /// evidence either way: a rebase may finish where it started, and a commit
 /// after an abort moves it. `None` when the reflog cannot tell: a state
 /// saved by an older loom, or a reflog not kept or cut back since.
-fn landed(workdir: &Path, ctx: &UpdateContext) -> Result<Option<bool>> {
-    let Some(saved) = ctx.head_log_len else {
+pub(crate) fn landed(
+    workdir: &Path,
+    branch_name: &str,
+    head_log_len: Option<usize>,
+) -> Result<Option<bool>> {
+    let Some(saved) = head_log_len else {
         return Ok(None);
     };
     let repo = git2::Repository::discover(workdir)?;
@@ -504,7 +508,7 @@ fn landed(workdir: &Path, ctx: &UpdateContext) -> Result<Option<bool>> {
         return Ok(None);
     };
     // Matched past the `rebase` prefix, which `GIT_REFLOG_ACTION` replaces.
-    let finished = format!("(finish): returning to refs/heads/{}", ctx.branch_name);
+    let finished = format!("(finish): returning to refs/heads/{branch_name}");
     let mut started = false;
     // Index 0 is the newest entry: oldest first, from the save on.
     for i in (0..added).rev() {

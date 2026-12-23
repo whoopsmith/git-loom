@@ -64,7 +64,7 @@ You can also resolve with the [TUI](../commands/tui.md#conflicts), which opens o
 
 ## Commands That Don't Pause
 
-`split`, `branch`, `unmerge`, `restack`, dropping a branch, and some `fold` forms don't pause: on a conflict they roll back and leave everything as it was. See [continue](../commands/continue.md#which-commands-pause) for the full list.
+`split`, `branch`, dropping a branch, and some `fold` forms don't pause: on a conflict they roll back and leave everything as it was. See [continue](../commands/continue.md#which-commands-pause) for the full list.
 
 ## When Things Go Off Script
 

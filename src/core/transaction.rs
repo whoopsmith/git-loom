@@ -19,6 +19,8 @@ pub enum Resumable {
     Reword,
     Swap,
     Merge,
+    Restack,
+    Unmerge,
 }
 
 impl std::fmt::Display for Resumable {
@@ -32,6 +34,8 @@ impl std::fmt::Display for Resumable {
             Resumable::Reword => "reword",
             Resumable::Swap => "swap",
             Resumable::Merge => "merge",
+            Resumable::Restack => "restack",
+            Resumable::Unmerge => "unmerge",
         })
     }
 }
@@ -626,6 +630,8 @@ mod tests {
             (Resumable::Reword, "reword"),
             (Resumable::Swap, "swap"),
             (Resumable::Merge, "merge"),
+            (Resumable::Restack, "restack"),
+            (Resumable::Unmerge, "unmerge"),
         ] {
             assert_eq!(serde_json::to_value(command).unwrap(), name);
             assert_eq!(

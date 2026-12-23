@@ -1,10 +1,27 @@
+use std::path::Path;
+
 use anyhow::{Result, bail};
+use serde::{Deserialize, Serialize};
 
 use crate::core::foreign;
 use crate::core::msg;
 use crate::core::repo;
+use crate::core::transaction::{self, LoomState, Resumable, Rollback};
 use crate::core::ui;
 use crate::core::weave::{self, Weave};
+use crate::git;
+
+#[derive(Serialize, Deserialize)]
+struct UnmergeContext {
+    /// The integration branch, which a finished rebase returns to.
+    branch_name: String,
+    /// HEAD's reflog length when the state was saved.
+    head_log_len: usize,
+    /// The branches that leave the integration branch.
+    leaving: Vec<String>,
+    /// Own branches moved off a foreign branch onto the base.
+    moving: Vec<String>,
+}
 
 /// Remove a branch from the integration branch without deleting it.
 ///
@@ -157,17 +174,68 @@ pub fn run(branch: Option<String>, skip_confirm: bool) -> Result<()> {
         return Err(msg::cancelled());
     }
 
-    weave::run_rebase_or_abort(workdir, Some(&graph.base_oid.to_string()), &todo)?;
+    let state = LoomState {
+        command: Resumable::Unmerge,
+        rollback: Rollback {
+            saved_staged_patch: git::diff_cached(workdir)?,
+            ..Default::default()
+        },
+        context: serde_json::to_value(UnmergeContext {
+            branch_name: info.branch_name.clone(),
+            head_log_len: repo.reflog("HEAD")?.len(),
+            leaving,
+            moving,
+        })?,
+        protect: Vec::new(),
+        targets: Vec::new(),
+        skipped_fixups: Vec::new(),
+    };
+    let git_dir = repo.path();
+    transaction::save(git_dir, &state)?;
 
+    let outcome = weave::run_rebase(workdir, Some(&graph.base_oid.to_string()), &todo)
+        .map_err(|e| transaction::roll_back_failed_rebase(workdir, git_dir, &state, e))?;
+    transaction::finish_resumable(
+        workdir,
+        git_dir,
+        Resumable::Unmerge,
+        outcome,
+        &state.rollback.saved_staged_patch,
+        || finish(workdir, &state.context),
+    )
+}
+
+/// Resume an `unmerge` operation after a conflict has been resolved.
+pub fn after_continue(
+    workdir: &Path,
+    rollback: &Rollback,
+    context: &serde_json::Value,
+) -> Result<()> {
+    let ctx: UnmergeContext = transaction::resume_context(context, Resumable::Unmerge)?;
+    // Before anything changes: clearing the marks of branches still woven
+    // would let loom rewrite them.
+    if crate::update::landed(workdir, &ctx.branch_name, Some(ctx.head_log_len))? == Some(false) {
+        bail!("The unmerge has not landed\nRun `loom abort`, then `loom unmerge` again");
+    }
+    git::restore_staged_after_rebase(workdir, &rollback.saved_staged_patch);
+    finish(workdir, context)
+}
+
+/// Clear the foreign marks of the branches that left, and report.
+fn finish(workdir: &Path, context: &serde_json::Value) -> Result<()> {
+    let ctx: UnmergeContext = transaction::resume_context(context, Resumable::Unmerge)?;
+    let repo = git2::Repository::open(workdir)?;
     // Do NOT delete the branch ref — that's the key difference from `drop`
-    for name in leaving.iter().filter(|n| foreign::is_foreign(&repo, n)) {
+    for name in ctx.leaving.iter().filter(|n| foreign::is_foreign(&repo, n)) {
         foreign::release(workdir, name);
     }
-    if !moving.is_empty() {
-        msg::success(&format!("Moved {} onto the base", moved));
+    if !ctx.moving.is_empty() {
+        msg::success(&format!("Moved {} onto the base", name_list(&ctx.moving)));
     }
-    msg::success(&format!("Unmerged {} from integration branch", names));
-
+    msg::success(&format!(
+        "Unmerged {} from integration branch",
+        name_list(&ctx.leaving)
+    ));
     Ok(())
 }
 

@@ -37,4 +37,4 @@ git loom unmerge feature-auth
 
 ## Conflicts
 
-If removing the commits conflicts, `unmerge` rolls back and leaves everything as it was. That includes a branch of yours whose commits need the foreign branch's to apply.
+If removing the commits conflicts, `unmerge` pauses: resolve and stage the files, then run [`loom continue`](continue.md), or [`loom abort`](abort.md) to return to before it. That includes a branch of yours whose commits need the foreign branch's to apply.

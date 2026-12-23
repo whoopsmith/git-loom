@@ -32,7 +32,7 @@ Merge an existing non-woven branch with `git merge --no-ff`; `--foreign` marks i
 git-loom unmerge [branch] [-y]
 ```
 
-Accept a branch name/short ID or show a picker. Rebase the branch's commits out of integration while preserving its ref at its original commits. Error unless it is currently woven. A branch at the same commit as other woven branches shares their section, so they leave with it: the success message (and the TUI's confirmation) names them all. Error for a branch stacked inside another's section, whose commits leave only with the outer branch: unmerge that one first. The picker leaves such branches out. A foreign branch leaves with every merge of it, and loses its mark; own branches stacked on it move onto the base once confirmed, which `-y` skips; refused while a merged tip its ref moved off holds commits nothing it leaves holds (Spec 025).
+Accept a branch name/short ID or show a picker. Rebase the branch's commits out of integration while preserving its ref at its original commits. Error unless it is currently woven. A branch at the same commit as other woven branches shares their section, so they leave with it: the success message (and the TUI's confirmation) names them all. Error for a branch stacked inside another's section, whose commits leave only with the outer branch: unmerge that one first. The picker leaves such branches out. A foreign branch leaves with every merge of it, and loses its mark; own branches stacked on it move onto the base once confirmed, which `-y` skips; refused while a merged tip its ref moved off holds commits nothing it leaves holds (Spec 025). A conflict pauses it for `loom continue`/`abort` (Spec 014); the marks are cleared once the rebase is over.
 
 ### Restack
 
@@ -50,7 +50,7 @@ A foreign branch is never moved, and as a target its tip takes the moved stack w
 
 Error, before anything is rewritten, for a foreign branch (Spec 025), the branch itself as target, a target that moves with it (at its tip or stacked above it), a branch already on that target or already on the base, and a non-woven branch or target.
 
-`restack` is not resumable: a conflict, or a moved commit replaying empty, aborts the rebase and restores the original state (Spec 004).
+A conflict pauses `restack` for `loom continue`/`abort` (Spec 014); a moved commit replaying empty aborts the rebase and restores the original state (Spec 004).
 
 ## Creation and ownership
 

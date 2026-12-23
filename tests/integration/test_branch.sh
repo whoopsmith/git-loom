@@ -323,4 +323,71 @@ assert_exit_fail "$CODE" "restack_cycle_fail"
 assert_contains "$OUT" "which moves with it" "restack_cycle_msg"
 assert_eq "$before" "$(head_hash)" "restack_cycle_untouched"
 
+# g-low's two commits both rewrite clash.txt, which g-other creates too: two
+# conflicts when g-low moves onto it, resolved once in the integration merge.
+setup_restack_clash() {
+    setup_repo_with_remote
+    create_feature_branch g-other
+    create_feature_branch g-low
+    switch_to g-other
+    commit_file "Other" "clash.txt"
+    switch_to g-low
+    commit_file "Low one" "clash.txt"
+    write_file clash.txt "low two"
+    git -C "$WORK" commit -q -am "Low two"
+    switch_to integration
+    weave_branch g-other
+    git -C "$WORK" merge -q --no-ff --no-edit g-low > /dev/null 2>&1 || true
+    write_file clash.txt "woven"
+    git -C "$WORK" add clash.txt
+    git -C "$WORK" commit -q --no-edit
+}
+
+resolve_clash() {
+    write_file clash.txt "$1"
+    git -C "$WORK" add clash.txt
+    gl_capture continue
+}
+
+describe "restack: two conflicts in a row pause twice"
+setup_restack_clash
+gl_capture restack g-low --on g-other
+assert_exit_ok "$CODE" "restack_twice_pause_ok"
+resolve_clash "first"
+assert_exit_ok "$CODE" "restack_twice_first_continue"
+assert_state_file "restack_twice_paused_again"
+resolve_clash "second"
+assert_exit_ok "$CODE" "restack_twice_done"
+assert_contains "$OUT" "Moved g-low onto g-other" "restack_twice_msg"
+assert_no_state_file "restack_twice_state_gone"
+assert_eq "$(git -C "$WORK" rev-parse g-low~2)" "$(branch_oid g-other)" "restack_twice_on_other"
+assert_file_content "clash.txt" "second" "restack_twice_content"
+
+describe "restack: a conflict in a re-made integration merge pauses and continues"
+setup_repo_with_remote
+create_feature_branch g-c
+create_feature_branch g-p
+create_feature_branch g-q
+switch_to g-c
+commit_file "C" "c.txt"
+switch_to g-p
+commit_file "P" "clash.txt"
+switch_to g-q
+commit_file "Q" "clash.txt"
+switch_to integration
+weave_branch g-c
+weave_branch g-p
+git -C "$WORK" merge -q --no-ff --no-edit g-q > /dev/null 2>&1 || true
+write_file clash.txt "woven"
+git -C "$WORK" add clash.txt
+git -C "$WORK" commit -q --no-edit
+gl_capture restack g-q --on g-c
+assert_exit_ok "$CODE" "restack_merge_pause_ok"
+assert_state_file "restack_merge_state"
+resolve_clash "again"
+assert_exit_ok "$CODE" "restack_merge_continue_ok"
+assert_no_state_file "restack_merge_state_gone"
+assert_eq "$(git -C "$WORK" rev-parse g-q~1)" "$(branch_oid g-c)" "restack_merge_on_c"
+assert_file_content "clash.txt" "again" "restack_merge_content"
+
 pass

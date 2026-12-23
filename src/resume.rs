@@ -396,6 +396,12 @@ fn dispatch_after_continue(workdir: &Path, git_dir: &Path, state: &LoomState) ->
             crate::reword::after_continue(workdir, &state.rollback, &state.context)
         }
         Resumable::Swap => crate::swap::after_continue(workdir, &state.rollback, &state.context),
+        Resumable::Restack => {
+            crate::restack::after_continue(workdir, &state.rollback, &state.context)
+        }
+        Resumable::Unmerge => {
+            crate::unmerge::after_continue(workdir, &state.rollback, &state.context)
+        }
     }
     .map(|()| true)
 }
