@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.0+whoop.2 - 2026-12-22
+
+Changes since v1.4.0+whoop.1.
+
+### feat
+
+- restack: pause on a conflict instead of rolling back
+
 ## 1.4.0+whoop.1 - 2026-12-22
 
 Changes since v1.4.0.
