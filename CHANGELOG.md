@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.0+whoop.3 - 2026-12-26
+
+Changes since v1.4.0+whoop.2.
+
+### fix
+
+- push: push only the named branch and its real stack
+
 ## 1.4.0+whoop.2 - 2026-12-22
 
 Changes since v1.4.0+whoop.1.
