@@ -72,7 +72,7 @@ A foreign branch is placed at its pin's tip (Spec 025).
 
 Each section has a bracketed header (`│╭─ [name]`), owned commits (`│●`), and `├╯`. A branch at the base is an empty header/close section. Empty sections sit below the loose commits and above the branches that own commits. If several branches share a tip, render multiple headers over one commit set: alphabetically last on top with `│╭─`, then `│├─`.
 
-Ownership walks parents from each branch tip and stops at the base or another branch tip. Thus a stacked branch owns only commits above the branch below it. Adjacent sections are stacked (`│├─`, `││`) when the last commit of one parents the first commit of the next, or the next is an own section on a foreign tip (Spec 025). The same adjacency determines stacked pushes (Spec 011).
+Ownership walks parents from each branch tip and stops at the base or another branch tip. Thus a stacked branch owns only commits above the branch below it. Adjacent sections are stacked (`│├─`, `││`) when the last commit of one parents the first commit of the next, or the next is an own section on a foreign tip (Spec 025). The same adjacency determines stacked pushes, down to the merge-base (Spec 011).
 
 Feature branches normally remain parallel: each forks from the base and is woven into the integration branch by its own merge commit (Specs 004 and 006).
 

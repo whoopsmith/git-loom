@@ -238,8 +238,37 @@ pub fn same_repository(workdir: &Path, fetched: &str, pushed: &str) -> bool {
 /// name. A destination not under `refs/` is read as a branch, as git does
 /// when the remote has no such ref.
 pub fn push_destination_ref(repo: &Repository, remote: &str, branch: &str) -> String {
+    let upstream = || {
+        let config = repo.config().ok()?.snapshot().ok()?;
+        let default = config.get_string("push.default").ok()?;
+        if !matches!(default.as_str(), "upstream" | "tracking") {
+            return None;
+        }
+        let mut merges = Vec::new();
+        config
+            .multivar(&format!("branch.{branch}.merge"), None)
+            .ok()?
+            .for_each(|entry| merges.extend(entry.value().map(str::to_string)))
+            .ok()?;
+        match merges.as_slice() {
+            [merge] => Some(merge.clone()),
+            _ => None,
+        }
+    };
+    let dest = push_refspec_ref(repo, remote, branch)
+        .or_else(upstream)
+        .unwrap_or_else(|| format!("refs/heads/{branch}"));
+    if dest.starts_with("refs/") {
+        dest
+    } else {
+        format!("refs/heads/{dest}")
+    }
+}
+
+/// The `remote.<remote>.push` part of [`push_destination_ref`], as written.
+pub fn push_refspec_ref(repo: &Repository, remote: &str, branch: &str) -> Option<String> {
     let source = format!("refs/heads/{branch}");
-    let mapped = repo.find_remote(remote).ok().and_then(|remote| {
+    repo.find_remote(remote).ok().and_then(|remote| {
         let specs: Vec<git2::Refspec> = remote
             .refspecs()
             .filter(|spec| spec.direction() == git2::Direction::Push)
@@ -261,30 +290,7 @@ pub fn push_destination_ref(repo: &Repository, remote: &str, branch: &str) -> St
             .find(|spec| spec.src_matches(&source))
             .and_then(|spec| spec.transform(&source).ok())
             .and_then(|dst| dst.as_str().ok().map(str::to_string))
-    });
-    let upstream = || {
-        let config = repo.config().ok()?.snapshot().ok()?;
-        let default = config.get_string("push.default").ok()?;
-        if !matches!(default.as_str(), "upstream" | "tracking") {
-            return None;
-        }
-        let mut merges = Vec::new();
-        config
-            .multivar(&format!("branch.{branch}.merge"), None)
-            .ok()?
-            .for_each(|entry| merges.extend(entry.value().map(str::to_string)))
-            .ok()?;
-        match merges.as_slice() {
-            [merge] => Some(merge.clone()),
-            _ => None,
-        }
-    };
-    let dest = mapped.or_else(upstream).unwrap_or(source);
-    if dest.starts_with("refs/") {
-        dest
-    } else {
-        format!("refs/heads/{dest}")
-    }
+    })
 }
 
 /// A remote URL as host and path: the scheme, user, port, a trailing `/`

@@ -1,5 +1,5 @@
 use crate::core::test_helpers::TestRepo;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 // ── append_remote_urls tests ─────────────────────────────────────────────
 
@@ -186,46 +186,47 @@ fn the_rerun_command_keeps_no_pr_and_draft() {
     );
 }
 
+fn refused(branch: &str, fetched: bool) -> super::PushFailed {
+    super::PushFailed::Refused(vec![super::Rejected {
+        branch: branch.to_string(),
+        dest: branch.to_string(),
+        fetched,
+    }])
+}
+
+/// [`super::push_hint`] after `loom push b --draft`.
+fn hint(failed: impl Into<anyhow::Error>, force: bool) -> String {
+    super::push_hint(failed.into(), "b", "origin", "loom push b --draft", force).to_string()
+}
+
 #[test]
-fn a_refused_push_names_the_flag_that_gets_past_it() {
-    let refused = || anyhow::Error::new(super::PushFailed::Refused);
-
-    let hinted = super::push_hint(refused(), "feature-a", "loom push feature-a", false);
-    assert!(
-        hinted.to_string().contains("loom push feature-a -f"),
-        "no way out offered: {}",
-        hinted
-    );
+fn a_refused_push_names_the_flag_only_for_the_named_branch_as_fetched() {
     // The command that was run is what gets forced, `--no-pr` or `--draft` kept.
-    let hinted = super::push_hint(refused(), "feature-a", "loom push feature-a --draft", false);
-    assert!(
-        hinted
-            .to_string()
-            .contains("loom push feature-a --draft -f"),
-        "the way out drops --draft: {}",
-        hinted
-    );
+    let hinted = hint(refused("b", true), false);
+    assert!(hinted.contains("loom push b --draft -f"), "{hinted}");
+    assert!(hinted.contains("git log b..origin/b"), "{hinted}");
 
-    let forced = super::push_hint(refused(), "feature-a", "loom push feature-a", true);
-    assert_eq!(forced.to_string(), super::PUSH_FAILED);
-    let other = super::push_hint(
-        anyhow::anyhow!("Cancelled"),
-        "feature-a",
-        "loom push feature-a",
-        false,
-    );
-    assert_eq!(other.to_string(), "Cancelled");
+    for (branch, fetched) in [("b", false), ("a", true), ("a", false)] {
+        let hinted = hint(refused(branch, fetched), false);
+        assert!(!hinted.contains("-f`"), "{hinted}");
+        assert!(
+            hinted.contains(&format!("`{branch}` moved on the remote")),
+            "{hinted}"
+        );
+        assert!(hinted.contains("loom update"), "{hinted}");
+        assert!(
+            hinted.contains(&format!("git log {branch}..origin/{branch}")),
+            "{hinted}"
+        );
+    }
+
+    assert_eq!(hint(refused("b", true), true), super::PUSH_FAILED);
+    assert_eq!(hint(anyhow::anyhow!("Cancelled"), false), "Cancelled");
     for failed in [
         super::PushFailed::ServerRejected,
         super::PushFailed::NoRefStatus,
     ] {
-        let hinted = super::push_hint(failed.into(), "feature-a", "loom push feature-a", false);
-        assert_eq!(
-            hinted.to_string(),
-            super::PUSH_FAILED,
-            "{:?}: no force",
-            failed
-        );
+        assert_eq!(hint(failed, false), super::PUSH_FAILED);
     }
 }
 
@@ -233,23 +234,21 @@ fn a_refused_push_names_the_flag_that_gets_past_it() {
 fn a_refused_push_under_a_front_end_is_worded_by_it() {
     let (tx, _rx) = std::sync::mpsc::channel();
     crate::core::ui::install(tx, crate::core::ui::test_words);
-    let hint = |failed: super::PushFailed, force| {
-        super::push_hint(failed.into(), "feature-a", "loom push feature-a", force).to_string()
-    };
-    let refused = hint(super::PushFailed::Refused, false);
+    let named = hint(refused("b", true), false);
+    let lower = hint(refused("a", true), false);
     let no_status = hint(super::PushFailed::NoRefStatus, false);
     let declined = hint(super::PushFailed::ServerRejected, false);
-    let forced = hint(super::PushFailed::Refused, true);
+    let forced = hint(refused("b", true), true);
     crate::core::ui::uninstall();
     assert!(
-        refused.ends_with("If `feature-a` has diverged on the remote, <force push>"),
-        "{}",
-        refused
+        named.ends_with("If none is worth keeping, <force push>"),
+        "{named}"
     );
-    assert!(!refused.contains("loom push"), "{}", refused);
+    assert!(!named.contains("loom push"), "{named}");
+    assert!(!lower.contains("<force push>"), "{lower}");
     // Credentials, not a moved remote, are what git cannot ask for here.
-    assert!(no_status.contains("credentials"), "{}", no_status);
-    assert!(!no_status.contains("<force push>"), "{}", no_status);
+    assert!(no_status.contains("credentials"), "{no_status}");
+    assert!(!no_status.contains("<force push>"), "{no_status}");
     // The server took these, credentials and all.
     assert_eq!(declined, super::PUSH_FAILED);
     assert_eq!(forced, super::PUSH_FAILED);
@@ -258,21 +257,28 @@ fn a_refused_push_under_a_front_end_is_worded_by_it() {
 #[test]
 fn a_push_failure_is_classified_by_its_ref_statuses() {
     use super::PushFailed;
-    let refused = "To ../remote.git\n ! [rejected]        a -> a (stale info)\n";
-    let declined = "To ../remote.git\n ! [remote rejected] a -> a (pre-receive hook declined)\n";
-    let unreported =
-        "To ../remote.git\n ! [remote failure]  a -> a (remote failed to report status)\n";
+    let status = |lines: &str| super::classify_push_failure(&format!("To ../remote.git\n{lines}"));
+    assert_eq!(
+        status(
+            " ! [rejected]        refs/heads/a -> a (stale info)\n \
+              ! [rejected]        b -> b (atomic push failed)\n"
+        ),
+        refused("a", false)
+    );
+    assert_eq!(
+        status(" ! [rejected]        a -> a (remote ref updated since checkout)\n"),
+        refused("a", true)
+    );
+    assert_eq!(
+        status(" ! [remote rejected] a -> a (pre-receive hook declined)\n"),
+        PushFailed::ServerRejected
+    );
+    assert_eq!(
+        status(" ! [remote failure]  a -> a (remote failed to report status)\n"),
+        PushFailed::ServerRejected
+    );
     let unreached = "fatal: could not read Username for 'https://example.com': \
                      terminal prompts disabled\n";
-    assert_eq!(super::classify_push_failure(refused), PushFailed::Refused);
-    assert_eq!(
-        super::classify_push_failure(declined),
-        PushFailed::ServerRejected
-    );
-    assert_eq!(
-        super::classify_push_failure(unreported),
-        PushFailed::ServerRejected
-    );
     assert_eq!(
         super::classify_push_failure(unreached),
         PushFailed::NoRefStatus
@@ -296,11 +302,11 @@ fn force_pushes_when_the_lease_check_would_refuse() {
     .unwrap();
 
     let plan = super::PushPlan::single("feature-a");
-    let refused =
+    let failed =
         super::push_plain(&workdir, "origin", &plan, false, &mut Default::default()).unwrap_err();
     assert_eq!(
-        refused.downcast_ref::<super::PushFailed>(),
-        Some(&super::PushFailed::Refused)
+        failed.downcast_ref::<super::PushFailed>(),
+        Some(&refused("feature-a", false))
     );
     assert!(super::push_plain(&workdir, "origin", &plan, true, &mut Default::default()).is_ok());
 
@@ -402,6 +408,127 @@ fn plan_push_of_a_lone_branch_targets_upstream() {
     assert!(plan.not_pushed.is_empty());
     assert!(!plan.is_stacked());
     assert_eq!(plan.branches(), vec!["x"]);
+}
+
+/// [`super::settle_names`] with no foreign branch.
+fn settle(info: &mut RepoInfo, branch: &str) {
+    super::settle_names(info, branch, &HashSet::new());
+}
+
+#[test]
+fn branches_on_the_merge_base_are_no_layers() {
+    let mut info = stack_info(None, Some(RemoteStatus::Different), None);
+    for c in info.commits.iter_mut().filter(|c| c.parent_oid.is_none()) {
+        c.parent_oid = Some(oid(0xAA));
+    }
+    info.branches.insert(0, branch("integration-2", 0xAA, None));
+    info.branches
+        .push(branch("theirs", 0xAA, Some(RemoteStatus::Different)));
+    info.branches.push(branch("local-notes", 0xAA, None));
+
+    let mut settled = info.clone();
+    settle(&mut settled, "b");
+    let plan = super::plan_push_on(&settled, "b", "main", &HashMap::new(), &|_| false, None);
+    assert_eq!(plan.branches(), vec!["a", "b", "c"]);
+    assert_eq!(plan.layers[0], layer("a", "main"));
+    assert!(super::hidden_downstack(&info, "b", "local-").is_empty());
+
+    settle(&mut info, "theirs");
+    let plan = super::plan_push_on(&info, "theirs", "main", &HashMap::new(), &|_| false, None);
+    assert_eq!(plan.branches(), vec!["theirs"], "nothing sits on it");
+    assert!(plan.not_pushed.is_empty());
+}
+
+#[test]
+fn a_hidden_name_on_a_lower_commit_refuses_beside_any_other() {
+    for other in ["0-visible", "z-visible"] {
+        let mut info = with_remote(stack_info(None, None, None), "a", None);
+        info.branches.insert(0, branch("local-a", 1, None));
+        info.branches.insert(0, branch(other, 1, None));
+        info.branches.insert(0, branch("local-b", 2, None));
+        assert_eq!(super::hidden_downstack(&info, "b", "local-"), ["local-a"]);
+        // Its own commit is the user's to push.
+        assert!(super::hidden_downstack(&info, "a", "local-").is_empty());
+    }
+}
+
+#[test]
+fn a_layer_with_a_gone_name_is_skipped_only_when_all_are_gone() {
+    for (other, layers) in [(None, 2), (Some(RemoteStatus::Gone), 1)] {
+        let mut info = with_remote(stack_info(None, None, None), "a", Some(RemoteStatus::Gone));
+        info.branches.push(branch("z", 1, other));
+        settle(&mut info, "b");
+        let plan = super::plan_push_on(&info, "b", "main", &HashMap::new(), &|_| false, None);
+        assert_eq!(plan.layers.len(), layers);
+    }
+}
+
+#[test]
+fn the_walk_up_ends_at_shared_names_or_at_a_branch_it_would_skip() {
+    let different = || Some(RemoteStatus::Different);
+    let stopped = |info: &RepoInfo, stops: &[(u8, &str)]| {
+        let stops = stops
+            .iter()
+            .map(|(tip, why)| (oid(*tip), why.to_string()))
+            .collect();
+        let mut plan = super::plan_push_on(info, "a", "main", &HashMap::new(), &|_| false, None);
+        plan.stop_upstack(info, &stops, &|_| false);
+        plan
+    };
+
+    let mut shared = stack_info(different(), different(), None);
+    shared.branches.push(branch("b9", 2, None));
+    settle(&mut shared, "a");
+    let plan = stopped(&shared, &[]);
+    assert_eq!(plan.branches(), vec!["a"]);
+    assert_eq!(plan.stale, vec!["b", "c"]);
+    assert_eq!(
+        plan.stopped.as_deref(),
+        Some("`b`, `b9` up: they are on the same commit")
+    );
+    assert!(plan.not_pushed.is_empty());
+
+    let info = stack_info(different(), None, different());
+    let plan = stopped(&info, &[(3, "why")]);
+    assert_eq!(plan.branches(), vec!["a", "b"], "below it nothing changes");
+    assert_eq!(plan.stopped.as_deref(), Some("`c` up: why"));
+    assert_eq!(plan.stale, vec!["d"]);
+
+    // A branch that was simply never pushed ends nothing.
+    let plan = stopped(&info, &[]);
+    assert_eq!(plan.branches(), vec!["a", "b", "d"]);
+    assert_eq!((plan.stopped, plan.not_pushed), (None, vec!["c".into()]));
+}
+
+#[test]
+fn tracked_elsewhere_reads_a_branch_of_another_name_and_a_local_one() {
+    let test_repo = TestRepo::new_with_remote();
+    let repo = &test_repo.repo;
+    let track = |name: &str, remote: &str, branch: &str| {
+        test_repo.set_config(&format!("branch.{name}.remote"), remote);
+        test_repo.set_config(
+            &format!("branch.{name}.merge"),
+            &format!("refs/heads/{branch}"),
+        );
+    };
+    let elsewhere = |name: &str| super::tracked_elsewhere(repo, name);
+    let theirs = |remote: &str, branch: &str| Some((remote.to_string(), branch.to_string()));
+
+    assert_eq!(elsewhere("untracked"), None);
+    track("own", "origin", "own");
+    assert_eq!(elsewhere("own"), None);
+    track("integration-2", "origin", "release");
+    assert_eq!(elsewhere("integration-2"), theirs("origin", "release"));
+    track("copy", ".", "own");
+    assert_eq!(elsewhere("copy"), theirs(".", "own"));
+
+    // Such a push goes to the upstream, which makes it no less another branch.
+    test_repo.set_config("push.default", "upstream");
+    assert_eq!(elsewhere("integration-2"), theirs("origin", "release"));
+
+    track("mapped", "origin", "me/mapped");
+    test_repo.set_config("remote.origin.push", "refs/heads/*:refs/heads/me/*");
+    assert_eq!(elsewhere("mapped"), None);
 }
 
 #[test]

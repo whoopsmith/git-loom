@@ -63,11 +63,15 @@ git loom push b
 - `c` was pushed before and has changed since, so it is pushed again to keep the remote consistent.
 - `d` was never pushed, so it is left for you to push.
 
+Only a branch with commits of its own counts as being below. One that merely sits on the commit your stack starts from, such as an empty branch, a backup or another worktree's integration branch, is left alone.
+
+If several branches sit on the same commit below yours, loom can't tell which one is part of the stack: it pushes nothing and says how to settle it. Keep a backup as a git tag rather than a branch. Above yours, the push stops at such a commit, and at a branch that is hidden or tracks a branch of another name. It says where it stopped and which pushed branches are now out of date. It also refuses a stack built on a branch that tracks a remote branch of another name, as an integration branch does, and says how to go on.
+
 On GitHub the pull requests are linked into a [stack](https://docs.github.com/en/pull-requests/get-started/about-stacked-prs), and a PR whose base is wrong is retargeted. In a fork, every PR targets the upstream branch instead, since GitHub can't stack across forks. When the bottom PR merges, `git loom update` drops its commits and the stack shrinks. GitHub won't retarget a PR inside a stack, so when the bottom PR was merged or closed with its branch kept, the next push unstacks the remaining PRs, retargets them and links them again as a new stack.
 
 To build a stack, start a branch on another with [`branch b --on a`](branch.md), or split a branch in two with `branch part-1 --on <commit>`.
 
-[Hidden branches](../configuration.md#loomhidebranchpattern) are never pushed, nor is a branch stacked on one.
+[Hidden branches](../configuration.md#loomhidebranchpattern) are never pushed, nor is a branch stacked on one that holds commits.
 
 A [foreign branch](merge.md#foreign-branches) is never pushed either, nor re-pushed from above. A stack of yours on one is pushed alone, its bottom pull request targeting the foreign branch's. On GitHub that branch needs an open pull request in the repository yours go to, which heads the stack; a stack it is already in is extended only from its top. Azure DevOps, Gerrit, forks, and a foreign branch on another repository refuse such a stack unless you push with `--no-pr`. A push of yours that would land on a foreign branch's remote branch, under its own name or through a `remote.<name>.push` mapping, is refused.
 
@@ -98,14 +102,15 @@ Loom never takes a pull request out of draft: mark it ready on the forge when it
 
 ## Forcing a Push
 
-A forge that rebased your branch on the server (landing the pull request below it, for example) makes the next push fail. Loom suggests the way past it:
+A forge that rebased your branch on the server (landing the pull request below it, for example) makes the next push fail. Once the new commits are fetched, loom shows how to look at them and the way past them:
 
 ```
 ✗ git push failed
-  › If `feature-a` has diverged on the remote, push again with `loom push feature-a -f`
+  › `feature-a` has diverged on the remote: look at its commits there with `git log feature-a..origin/feature-a`
+  › If none is worth keeping, push again with `loom push feature-a -f`
 ```
 
-Check what is on the remote first: `-f` overwrites it, for every branch of the stack. A Gerrit review push never forces.
+`-f` overwrites every branch of the stack. So when a branch below yours is the one that moved, loom names it and doesn't suggest `-f`: run `git loom update` and look at the new commits. If none is worth keeping, push that branch by itself. A Gerrit review push never forces.
 
 ## Push Remote
 

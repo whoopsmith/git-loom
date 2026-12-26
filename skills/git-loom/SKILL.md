@@ -80,9 +80,10 @@ The `graph` fields:
   (`synced` / `different` / `gone` / `null` when never pushed; on Gerrit,
   `gone` means the change was merged or abandoned) and `foreign`.
 - `stacked_on` — the branch directly below in the stack, or `null`. A stacked
-  push includes it, unless it is foreign: the push stops there. Each group's
+  push includes it, unless it is foreign (the push stops there) or has no
+  commit of its own. Each group's
   `commits[]` already excludes what the branch below owns. `stacked_on_hidden: true` means the branch below is hidden:
-  `push` refuses this group, and `stacked_on` is `null` unless `status -a`.
+  `push` refuses this group unless that one is empty, and `stacked_on` is `null` unless `status -a`.
 - `merge_index` — the group's merge among the integration line's merges, 0
   for the newest, or `null` when it has none of its own. Foreign merges sit
   below own ones; a foreign group with a lower index than an own one predates
@@ -144,6 +145,12 @@ review). Push only when the user asked to publish: it is visible to others.
   branch with several commits and no title), run that hint, which pushes again
   harmlessly and creates the PR. Otherwise report `reason` and `create_url` to
   the user.
+- A push refused because several branches sit on one commit, or because the
+  branch below looks like an integration branch, pushed nothing. Its hint names
+  the commands, but which branch or commits to publish is the user's choice: ask.
+- A push refused because a branch moved on the remote: show the user the new
+  commits (`git log <branch>..<remote>/<branch>`). Never add `-f` unasked: it
+  overwrites every branch of the stack.
 - If the remote type is unknown, push answers `needs_input` listing the forges:
   ask the user, then set `git config loom.remoteType <value>` as the hint says.
 

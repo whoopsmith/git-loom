@@ -224,12 +224,14 @@ same order (Spec 001), same short IDs — so an agent never parses glyphs:
   co-located on one tip, ordered alphabetically last first as the tree draws
   them.
 - `stacked_on` names the group directly below in the stack, else `null`. It
-  is the same edge that draws `││` and that a stacked push follows, named as
-  the push names it: for a co-located group that is its *last* `names` entry
-  (Spec 011). Ownership is already resolved: a stacked branch lists only the
+  is the same edge that draws `││`, named after a co-located group's *last*
+  `names` entry. A stacked push follows it down to the merge-base: a branch
+  there is not pushed along, and one sharing its commit with other visible
+  names refuses the push (Spec 011). Ownership is already resolved: a stacked branch lists only the
   commits above the branch below it, so the agent never walks parents.
 - `stacked_on_hidden` is `true` when the branch below matches
-  `loom.hideBranchPattern`: `push` refuses the group (Spec 011), and hiding
+  `loom.hideBranchPattern`: `push` refuses the group unless that branch is on
+  the merge-base (Spec 011), and hiding
   removes the edge, so `stacked_on` is `null` unless `--all` shows it.
 - `remote` is `synced`, `different`, `gone`, or `null` for a branch never
   pushed — the `✓`/`↑`/`✗` indicators, or none. On Gerrit, `gone` means the

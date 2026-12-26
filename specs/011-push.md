@@ -79,6 +79,51 @@ another, so a branch built on another branch's tip either continues that stack
 or is rebased off it (spec 004). Nothing ever sits beside a layer, and every
 branch has at most one branch directly above it.
 
+### What is a layer
+
+A layer is a branch with a commit of its own above the merge-base. A branch
+*on* the merge-base is no layer: nothing is stacked on it, whatever the status
+graph draws, so it is neither pushed with a branch starting there nor its
+tracking changed, and hidden it refuses nothing. Any local branch may stand
+there: a new one, a backup, a copy of a base branch, another worktree's
+integration branch.
+
+Loom does not guess which of several names on a lower layer's commit is the
+layer: the push is refused before anything is pushed, whichever of them is on
+the remote. The requested branch stands for its own commit. The hint turns the
+others into git tags, which keep the commit and are no layer, or names the
+worktree one is checked out in:
+
+```
+✗ Cannot tell which branch `b` is stacked on: `a`, `a-copy` are on the same commit
+  › If it is `a`, run `git tag a-copy-kept refs/heads/a-copy && git branch -D a-copy`
+  › If it is `a-copy`, run `git tag a-kept refs/heads/a && git branch -D a`
+```
+
+When all of them are gone from the remote the layer is skipped (below). A
+hidden name on a lower layer's commit refuses the push as hidden, whatever
+other name is there, also one that tracks the weave's own base and so is in no
+graph.
+
+Above the requested branch the push stops at the first commit with several
+names, a hidden one included, and at a branch that is hidden or tracks a
+branch of another name, a local one or one on another remote. Nothing from
+there up is pushed, no PR there is touched, and that branch and the published
+ones left out of step are named. A branch simply never pushed stops nothing.
+
+A lower layer tracking a remote branch of another name is taken for an
+**integration branch** and refused, also once that branch is gone. The hint
+moves the stack off it (`loom restack <branch above it>`), first naming the
+worktree that has one of these branches checked out, which `restack` refuses;
+for a feature branch it unsets that upstream.
+
+A branch tracking a local one is pushed under its own name, where
+`push.default = upstream` would write the name it tracks. A push git's config
+(that setting, or a push refspec) sends to the weave's target branch or the
+remote's default branch is refused, unless the branch has that name.
+
+A Gerrit push names no lower branch, so neither refusal applies there.
+
 ### What a push contains
 
 Given `d` on `c` on `b` on `a` on `main`, `git loom push b`:
@@ -722,12 +767,28 @@ server-side onto the new base, leaving a tip this clone never held.
 no local command makes that tip reachable — git's own hint, to pull first,
 would only merge back content the branch already carries.
 
-So a refused push says which flag gets past it:
+`-f` overwrites every branch of the push, so the flag is offered only when the
+one branch refused is the one named, and git's reason is `remote ref updated
+since checkout`: the lease held, so this clone has the commits a force removes.
 
 ```
 ✗ git push failed
-  › If `feature-a` has diverged on the remote, push again with `loom push feature-a -f`
+  › `feature-a` has diverged on the remote: look at its commits there with `git log feature-a..origin/feature-a`
+  › If none is worth keeping, push again with `loom push feature-a -f`
 ```
+
+Any other refusal, a lower branch's or one whose new commits were never
+fetched, names what moved and offers no force:
+
+```
+✗ git push failed
+  › `a` moved on the remote
+  › Run `loom update`, then look at the new commits with `git log a..origin/a`
+```
+
+A lower branch is then settled by itself: `loom push a` offers the force.
+`loom update a` takes the remote's commits, but only with nothing stacked on
+`a` (Spec 010).
 
 The command is the one that was run, forced: `--no-pr` survives it, since
 without it the re-run would open a pull request that was deliberately declined,
@@ -735,12 +796,9 @@ and on Gerrit push a review instead of a branch; so does `--draft`, without
 which the re-run would open the PR ready for review. `--title` is left to the
 user to retype.
 
-Nothing is checked before saying this. Whether the remote holds anything worth
-keeping is a question only someone who can look at it can answer, and the
-answer is not always "force" — a colleague's commit and a forge's rebase
-leave the branch in the same shape from here. What the user cannot easily guess
-is the flag, so that is what is offered; typing it is the part that makes it
-their decision.
+Whether the commits are worth keeping is a question only someone who looks can
+answer: a colleague's commit and a forge's rebase leave the branch in the same
+shape from here. Typing the flag is the part that makes it their decision.
 
 A push that already carried `-f`, and a failure that was not a refused push, are
 left exactly as they were. A refused push is one git reports a `[rejected]` ref

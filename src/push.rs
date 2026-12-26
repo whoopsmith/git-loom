@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
 use std::path::Path;
 use std::process::Command;
@@ -55,6 +55,10 @@ struct PushPlan {
     /// Upstack branches that were never pushed, nearest first: this push
     /// leaves them alone and only reports them.
     not_pushed: Vec<String>,
+    /// Why and from which branch up nothing is pushed, nor its PRs touched.
+    stopped: Option<String>,
+    /// The published branches from there up that are out of step.
+    stale: Vec<String>,
     /// The foreign branch the bottom layer is stacked on (Spec 025): never
     /// pushed, its remote branch is the bottom layer's base.
     foreign_base: Option<ForeignBase>,
@@ -111,6 +115,42 @@ impl PushPlan {
             .chain(&self.republish)
             .map(|l| l.branch.as_str())
             .collect()
+    }
+
+    /// End the walk up at the first commit that several names share, or that
+    /// `stops` gives a reason for: a PR above it targets a branch this push
+    /// would leave behind. `ends` tells where the walk ended already.
+    fn stop_upstack(
+        &mut self,
+        info: &repo::RepoInfo,
+        stops: &HashMap<git2::Oid, String>,
+        ends: &dyn Fn(&str) -> bool,
+    ) {
+        let mut left = Vec::new();
+        for name in graph::upstack(info, self.requested()) {
+            if ends(&name) {
+                break;
+            }
+            let names = names_beside(info, &name);
+            if self.stopped.is_none() {
+                let tip = info.branches.iter().find(|b| b.name == name);
+                let why = match tip.and_then(|b| stops.get(&b.tip_oid)) {
+                    _ if names.len() > 1 => "they are on the same commit",
+                    Some(why) => why,
+                    None => continue,
+                };
+                self.stopped = Some(format!("{} up: {why}", backticked(&names)));
+            }
+            self.stale.extend(
+                names
+                    .iter()
+                    .filter(|n| matches!(remote_status(info, n), Some(RemoteStatus::Different)))
+                    .cloned(),
+            );
+            left.extend(names);
+        }
+        self.republish.retain(|l| !left.contains(&l.branch));
+        self.not_pushed.retain(|name| !left.contains(name));
     }
 
     /// What `git push` is given for `branch`.
@@ -230,6 +270,107 @@ fn remote_status<'a>(info: &'a repo::RepoInfo, name: &str) -> Option<&'a RemoteS
         .and_then(|b| b.remote.as_ref())
 }
 
+/// What `name` tracks when a push of it does not write that: a remote branch
+/// of another name, as an integration branch does, or a local branch (remote
+/// `.`). Such an upstream says nothing about `name` being on the remote.
+fn tracked_elsewhere(repo: &Repository, name: &str) -> Option<(String, String)> {
+    let (remote, theirs) =
+        repo::upstream_remote_and_branch(repo, &format!("refs/heads/{name}")).ok()?;
+    let mapped = || crate::core::remote::push_refspec_ref(repo, &remote, name);
+    let own = remote != "."
+        && (theirs == name
+            || mapped()
+                .is_some_and(|dest| dest.strip_prefix("refs/heads/").unwrap_or(&dest) == theirs));
+    (!own).then_some((remote, theirs))
+}
+
+/// Drop the branches on the merge-base, which hold nothing `branch` builds on,
+/// and list first the name the graph uses for a commit several share: `branch`,
+/// else a foreign one, else one not gone from the remote (Spec 011).
+fn settle_names(info: &mut repo::RepoInfo, branch: &str, foreign: &HashSet<String>) {
+    let base = info.upstream.merge_base_oid;
+    info.branches
+        .retain(|b| b.tip_oid != base || b.name == branch);
+    info.branches.sort_by_key(|b| match b.remote {
+        _ if b.name == branch => 0,
+        _ if foreign.contains(&b.name) => 1,
+        Some(RemoteStatus::Gone) => 3,
+        _ => 2,
+    });
+}
+
+/// Every branch on the commit `name` is on, itself included.
+fn names_beside(info: &repo::RepoInfo, name: &str) -> Vec<String> {
+    let tip = info.branches.iter().find(|b| b.name == name);
+    info.branches
+        .iter()
+        .filter(|b| tip.is_some_and(|tip| tip.tip_oid == b.tip_oid))
+        .map(|b| b.name.clone())
+        .collect()
+}
+
+/// Refuse a plan with a lower layer whose commit several names share, or that
+/// is an integration branch (`integrations`, with what each tracks).
+fn refuse_unclear_layers(
+    workdir: &Path,
+    info: &repo::RepoInfo,
+    plan: &PushPlan,
+    integrations: &HashMap<String, (String, String)>,
+) -> Result<()> {
+    let checkouts = git::git_worktree::worktree_checkouts(workdir)?;
+    for pair in plan.layers.windows(2) {
+        let (below, above) = (&pair[0].branch, &pair[1].branch);
+        let names = names_beside(info, below);
+        if names.len() > 1 {
+            // A git tag keeps the commit and is never a layer.
+            let aside = |name: &String| match checkouts.iter().find(|c| c.branch == *name) {
+                Some(held) => format!(
+                    "first switch the worktree at `{}` from `{name}` to another branch",
+                    held.path.display()
+                ),
+                None => {
+                    format!("run `git tag {name}-kept refs/heads/{name} && git branch -D {name}`")
+                }
+            };
+            let choices = names.iter().map(|keep| {
+                let rest: Vec<_> = names.iter().filter(|n| *n != keep).map(aside).collect();
+                format!("\nIf it is `{keep}`, {}", rest.join(", then "))
+            });
+            bail!(
+                "Cannot tell which branch `{above}` is stacked on: {} are on the same commit{}",
+                backticked(&names),
+                choices.collect::<String>()
+            );
+        }
+        let Some((remote, theirs)) = integrations.get(below) else {
+            continue;
+        };
+        // `restack` refuses while another worktree has one of these checked out.
+        let mut stack = graph::upstack(info, below);
+        stack.push(below.clone());
+        let held = checkouts.iter().find(|c| {
+            stack
+                .iter()
+                .any(|n| names_beside(info, n).contains(&c.branch))
+        });
+        let hint = match held {
+            Some(held) => format!(
+                "`{}` is checked out at `{}`: switch that worktree to another branch first, then \
+                 move the stack off `{below}` with `loom restack {above}`",
+                held.branch,
+                held.path.display()
+            ),
+            None => format!("Move the stack off it with `loom restack {above}`"),
+        };
+        bail!(
+            "Branch `{above}` is stacked on `{below}`, which tracks `{remote}/{theirs}` as an \
+             integration branch does and is never pushed along\n{hint}\n\
+             If `{below}` is a feature branch, run `git branch --unset-upstream {below}`"
+        );
+    }
+    Ok(())
+}
+
 /// Work out which branches `loom push <branch>` pushes and what each PR
 /// targets, from the stack shape the status graph sees. `foreign` maps each
 /// foreign branch to its remote branch, `held` tells a foreign commit, and
@@ -313,7 +454,14 @@ fn plan_push_on(
         .last()
         .cloned()
         .unwrap_or_else(|| target_branch.to_string());
-    for name in graph::upstack(info, branch) {
+    // Nothing is stacked on a branch with no commit of its own on the base.
+    let on_base = tip_of(branch) == Some(info.upstream.merge_base_oid);
+    let upstack = if on_base {
+        Vec::new()
+    } else {
+        graph::upstack(info, branch)
+    };
+    for name in upstack {
         // A foreign branch is never pushed, nor anything above it (Spec 025).
         if foreign.contains_key(&name) || tip_of(&name).is_some_and(held) {
             break;
@@ -350,6 +498,8 @@ fn plan_push_on(
         layers,
         republish,
         not_pushed,
+        stopped: None,
+        stale: Vec::new(),
         foreign_base,
         refspecs: HashMap::new(),
     }
@@ -413,6 +563,45 @@ fn refuse_foreign_destination<'a>(
     Ok(())
 }
 
+/// Where loom pushes `branch`: where git maps it, but never to the name of a
+/// local branch it tracks, which `push.default = upstream` would write.
+fn push_destination(repo: &Repository, remote: &str, branch: &str) -> String {
+    let tracks_local = repo::upstream_remote_and_branch(repo, &format!("refs/heads/{branch}"))
+        .is_ok_and(|(tracked, _)| tracked == ".");
+    if tracks_local && crate::core::remote::push_refspec_ref(repo, remote, branch).is_none() {
+        return format!("refs/heads/{branch}");
+    }
+    crate::core::remote::push_destination_ref(repo, remote, branch)
+}
+
+/// Refuse a push that git's config sends to a base branch: `target`, or the
+/// remote's default branch. Only a branch of that name goes there.
+fn refuse_base_destination(
+    repo: &Repository,
+    remote: &str,
+    branch: &str,
+    target: &str,
+) -> Result<()> {
+    let dest = push_destination(repo, remote, branch);
+    let dest = dest.strip_prefix("refs/heads/").unwrap_or(&dest);
+    let head = repo.find_reference(&format!("refs/remotes/{remote}/HEAD"));
+    let is_default = head.is_ok_and(|head| {
+        head.symbolic_target()
+            .ok()
+            .flatten()
+            .is_some_and(|t| t == format!("refs/remotes/{remote}/{dest}"))
+    });
+    if dest != branch && (dest == target || is_default) {
+        bail!(
+            "Cannot push `{branch}`: git's config sends it to the base branch `{remote}/{dest}`\n\
+             It tracks that branch with `push.default` set to `upstream`, or \
+             `remote.{remote}.push` maps it there: run `git branch --unset-upstream {branch}`, or \
+             change the mapping"
+        );
+    }
+    Ok(())
+}
+
 /// [`refuse_foreign_destination`] for a plain push of `branch` to where git
 /// maps it (`remote::push_destination_ref`), and the refspec that sends it
 /// there: with no foreign branch the branch itself, as without the check;
@@ -424,11 +613,11 @@ fn checked_refspec(
     branch: &str,
     remote: &str,
 ) -> Result<Option<String>> {
-    if refs.is_empty() {
+    let repo = Repository::discover(workdir)?;
+    let dest = push_destination(&repo, remote, branch);
+    if refs.is_empty() && dest == crate::core::remote::push_destination_ref(&repo, remote, branch) {
         return Ok(None);
     }
-    let repo = Repository::discover(workdir)?;
-    let dest = crate::core::remote::push_destination_ref(&repo, remote, branch);
     if let Some(name) = dest.strip_prefix("refs/heads/") {
         refuse_foreign_destination(workdir, refs.iter(), branch, name, remote)?;
     }
@@ -484,6 +673,16 @@ fn report_not_pushed(plan: &PushPlan) {
             backticked(&plan.not_pushed),
             top
         ));
+    }
+    if let Some(stopped) = &plan.stopped {
+        let mut message = format!("Nothing pushed from {stopped}");
+        if !plan.stale.is_empty() {
+            message.push_str(&format!(
+                "\nOut of step with the remote now: {}",
+                backticked(&plan.stale)
+            ));
+        }
+        msg::warn(&message);
     }
 }
 
@@ -610,17 +809,53 @@ pub fn run(
         Some(b) => repo::resolve_woven_branch(&repo, &info, &b)?,
         None => pick_branch(&repo, &info, &hide_pattern)?,
     };
+    let mut elsewhere: HashMap<String, (String, String)> = info
+        .branches
+        .iter()
+        .filter_map(|b| Some((b.name.clone(), tracked_elsewhere(&repo, &b.name)?)))
+        .collect();
+    add_hidden_counterparts(&repo, &mut info, &hide_pattern)?;
     refuse_hidden(&info, &branch_name, &hide_pattern)?;
     foreign::refuse_branch(&repo, &branch_name)?;
-    // Hidden branches leave the graph here, as they do in `loom status`. A
-    // visible branch stacked above one goes with it: its parent link is gone,
-    // so it is neither re-pushed nor hinted — and `refuse_hidden` above turns
-    // down a direct push of it too, that being a push of the hidden commits.
-    hidden::apply_hidden_branches(&repo, &mut info);
-
-    let target_branch = &info.upstream.branch;
     let remote_type = resolve_remote_type(&repo, &workdir, &integration)?;
     let remote_name = resolve_push_remote(&repo, &integration, &remote_type);
+
+    // Why the walk up ends at a commit. None of these branches is on this
+    // remote, whatever its status says.
+    let mut stops: HashMap<git2::Oid, String> = HashMap::new();
+    for b in &mut info.branches {
+        if hidden::is_hidden(&b.name, &hide_pattern) {
+            b.remote = None;
+            stops.insert(b.tip_oid, "it is hidden".to_string());
+            continue;
+        }
+        let Ok((remote, theirs)) =
+            repo::upstream_remote_and_branch(&repo, &format!("refs/heads/{}", b.name))
+        else {
+            continue;
+        };
+        let other_remote = remote != remote_name && !matches!(b.remote, Some(RemoteStatus::Gone));
+        if elsewhere.contains_key(&b.name) || other_remote {
+            b.remote = None;
+            let tracked = match remote.as_str() {
+                "." => format!("the local branch `{theirs}`"),
+                _ => format!("`{remote}/{theirs}`"),
+            };
+            stops.entry(b.tip_oid).or_insert(format!(
+                "it tracks {tracked}\nIf it is a feature branch, run `loom push {}` to publish it",
+                b.name
+            ));
+        }
+    }
+    elsewhere.retain(|_, (remote, _)| remote != ".");
+    settle_names(&mut info, &branch_name, &foreign::foreign_branches(&repo));
+
+    // Hidden branches leave the graph here, as they do in `loom status`: a
+    // direct push of a branch stacked on one was turned down above, and
+    // `stop_upstack` ends the walk up at one.
+    let whole = info.clone();
+    hidden::apply_hidden_branches(&repo, &mut info);
+    let target_branch = &info.upstream.branch;
 
     // One partition for the whole plan: a foreign ref moved on past HEAD
     // still names what the stack is built on.
@@ -646,6 +881,14 @@ pub fn run(
     };
     let held = |oid| boundary.is_held(oid) || boundary.is_pinned(oid);
     let mut plan = plan_push_on(&info, &branch_name, target_branch, &foreign, &held, floor);
+    plan.stop_upstack(&whole, &stops, &|name| {
+        let tip = whole.branches.iter().find(|b| b.name == name);
+        foreign.contains_key(name) || tip.is_some_and(|b| held(b.tip_oid))
+    });
+    // A Gerrit push uploads the branch alone, whatever the layers below are named.
+    if remote_type != RemoteType::Gerrit {
+        refuse_unclear_layers(&workdir, &info, &plan, &elsewhere)?;
+    }
 
     // Probed before the push, so an unsupported stack or draft is refused untouched.
     let has_cli = !no_pr
@@ -659,6 +902,14 @@ pub fn run(
     // Every foreign branch counts, woven here or not: the push may land on
     // any one's remote branch.
     let all_foreign = ForeignRefs::read(&repo)?;
+    let written = match remote_type {
+        RemoteType::Gerrit if no_pr => vec![branch_name.as_str()],
+        RemoteType::Gerrit => Vec::new(),
+        _ => plan.branches(),
+    };
+    for branch in written {
+        refuse_base_destination(&repo, &remote_name, branch, target_branch)?;
+    }
     if remote_type != RemoteType::Gerrit {
         let branches: Vec<String> = plan.branches().into_iter().map(str::to_string).collect();
         for branch in branches {
@@ -719,7 +970,7 @@ pub fn run(
         }
     };
     let rerun = rerun_command(&branch_name, no_pr, draft);
-    pushed.map_err(|err| push_hint(err, &branch_name, &rerun, force))?;
+    pushed.map_err(|err| push_hint(err, &branch_name, &remote_name, &rerun, force))?;
     agent_mode::set_push(&report);
     Ok(())
 }
@@ -830,12 +1081,51 @@ fn refuse_hidden(info: &repo::RepoInfo, branch: &str, hide_pattern: &str) -> Res
     );
 }
 
-/// The hidden branches in `branch`'s downstack, itself included, bottom first.
+/// List the hidden branches the graph leaves out for tracking the weave's own
+/// base: they hold commits like any other hidden one.
+fn add_hidden_counterparts(
+    repo: &Repository,
+    info: &mut repo::RepoInfo,
+    hide_pattern: &str,
+) -> Result<()> {
+    for found in repo.branches(Some(git2::BranchType::Local))? {
+        let (branch, _) = found?;
+        let (Some(name), Some(tip_oid)) = (branch.name()?, branch.get().target()) else {
+            continue;
+        };
+        if hidden::is_hidden(name, hide_pattern)
+            && name != info.branch_name
+            && !info.is_woven(name)
+            && info.commits.iter().any(|c| c.oid == tip_oid)
+        {
+            info.branches.push(repo::BranchInfo {
+                name: name.to_string(),
+                tip_oid,
+                remote: None,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// `branch` when hidden, and the hidden branches on the commits it is stacked
+/// on, whatever other name is there. One on the merge-base holds no commit.
 fn hidden_downstack(info: &repo::RepoInfo, branch: &str, hide_pattern: &str) -> Vec<String> {
-    graph::downstack(info, branch)
-        .into_iter()
-        .filter(|b| hidden::is_hidden(b, hide_pattern))
-        .collect()
+    let mut chain: Vec<String> = graph::downstack(info, branch)
+        .iter()
+        .filter(|name| *name != branch)
+        .flat_map(|name| names_beside(info, name))
+        .filter(|name| {
+            let base = info.upstream.merge_base_oid;
+            !info
+                .branches
+                .iter()
+                .any(|b| b.name == *name && b.tip_oid == base)
+        })
+        .collect();
+    chain.push(branch.to_string());
+    chain.retain(|name| hidden::is_hidden(name, hide_pattern));
+    chain
 }
 
 fn pick_branch(repo: &Repository, info: &repo::RepoInfo, hide_pattern: &str) -> Result<String> {
@@ -858,10 +1148,10 @@ const PUSH_FAILED: &str = "git push failed";
 
 /// How a `git push` failed, read from git's per-ref status lines; each one
 /// says [`PUSH_FAILED`]. Only a refused push is worth a force (Spec 011).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum PushFailed {
     /// `[rejected]`: the lease, or a non-fast-forward.
-    Refused,
+    Refused(Vec<Rejected>),
     /// `[remote rejected]` or `[remote failure]`: the server took the push and
     /// declined it (a hook, a protected branch) or failed to report on it, so
     /// it was reached, credentials and all.
@@ -879,6 +1169,30 @@ impl std::fmt::Display for PushFailed {
 
 impl std::error::Error for PushFailed {}
 
+/// A ref git itself turned down.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Rejected {
+    branch: String,
+    /// The branch on the remote.
+    dest: String,
+    /// The lease held, so the remote-tracking ref is what the remote has:
+    /// this clone holds the commits a force removes.
+    fetched: bool,
+}
+
+/// Read ` [rejected]  <branch> -> <dest> (<reason>)`; `None` for a ref that only
+/// went down with the others of an atomic push.
+fn parse_rejected(status: &str) -> Option<Rejected> {
+    let (refs, reason) = status.strip_prefix("[rejected]")?.rsplit_once(" (")?;
+    let (branch, dest) = refs.split_once(" -> ")?;
+    let name = |r: &str| r.trim().trim_start_matches("refs/heads/").to_string();
+    (reason != "atomic push failed)").then(|| Rejected {
+        branch: name(branch),
+        dest: name(dest),
+        fetched: reason == "remote ref updated since checkout)",
+    })
+}
+
 /// Classify a failed push by its stderr. The bracketed statuses are not
 /// translated by git.
 fn classify_push_failure(stderr: &str) -> PushFailed {
@@ -887,7 +1201,7 @@ fn classify_push_failure(stderr: &str) -> PushFailed {
         .filter_map(|line| line.trim_start().strip_prefix("! "))
         .collect();
     if statuses.iter().any(|s| s.starts_with("[rejected]")) {
-        PushFailed::Refused
+        PushFailed::Refused(statuses.iter().filter_map(|s| parse_rejected(s)).collect())
     } else if statuses
         .iter()
         .any(|s| s.starts_with("[remote rejected]") || s.starts_with("[remote failure]"))
@@ -940,28 +1254,49 @@ fn rerun_command(branch: &str, no_pr: bool, draft: bool) -> String {
 /// cause of a push that failed outright. `rerun` is the command that was run.
 ///
 /// A forge rebases a stacked branch for us when the pull request below it
-/// lands, after which `--force-with-lease`/`--force-if-includes` refuse every
-/// later push and nothing done locally helps; git's own "pull first" hint
-/// only merges back content the branch already carries. Whether the force is
-/// warranted is the user's call, so they have to type it, or under `loom tui`
-/// ask for it the way the TUI says (`Hint::ForcePush`) and confirm it.
-fn push_hint(err: anyhow::Error, branch: &str, rerun: &str, force: bool) -> anyhow::Error {
+/// lands, after which `--force-if-includes` refuses every later push and
+/// nothing done locally helps; git's own "pull first" hint only merges back
+/// content the branch already carries. The force is offered for that alone: it
+/// overwrites every branch of the push, so only when the one refused is the one
+/// named, and this clone holds what it would remove. Whether it is warranted is
+/// the user's call, so they have to type it, or under `loom tui` ask for it the
+/// way the TUI says (`Hint::ForcePush`) and confirm it.
+fn push_hint(
+    err: anyhow::Error,
+    branch: &str,
+    remote: &str,
+    rerun: &str,
+    force: bool,
+) -> anyhow::Error {
     use crate::core::ui;
-    let failed = err.downcast_ref::<PushFailed>().copied();
-    if failed == Some(PushFailed::Refused) && !force {
-        let way = match ui::hint(ui::Hint::ForcePush) {
-            Some(words) => words.to_string(),
-            None => format!("push again with `{} -f`", rerun),
-        };
+    let failed = err.downcast_ref::<PushFailed>();
+    if let Some(PushFailed::Refused(rejected)) = failed
+        && !force
+        && !rejected.is_empty()
+    {
+        let moved = backticked(rejected.iter().map(|r| &r.branch));
+        let look = backticked(
+            rejected
+                .iter()
+                .map(|r| format!("git log {}..{remote}/{}", r.branch, r.dest)),
+        );
+        if rejected.iter().all(|r| r.branch == branch && r.fetched) {
+            let way = match ui::hint(ui::Hint::ForcePush) {
+                Some(words) => words.to_string(),
+                None => format!("push again with `{rerun} -f`"),
+            };
+            return anyhow!(
+                "{err}\n{moved} has diverged on the remote: look at its commits there with \
+                 {look}\nIf none is worth keeping, {way}"
+            );
+        }
         return anyhow!(
-            "{}\nIf `{}` has diverged on the remote, {}",
-            err,
-            branch,
-            way
+            "{err}\n{moved} moved on the remote\n\
+             Run `loom update`, then look at the new commits with {look}"
         );
     }
     // Git may not prompt under the TUI (Spec 020).
-    if ui::active() && failed == Some(PushFailed::NoRefStatus) {
+    if ui::active() && failed == Some(&PushFailed::NoRefStatus) {
         return anyhow!(
             "{}\nIf the remote needs credentials, run `loom push` in a terminal, \
              or set up a credential helper or ssh-agent",
