@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.0+whoop.4 - 2026-12-29
+
+Changes since v1.4.0+whoop.3.
+
+### fix
+
+- commit: keep a commit to a landed branch on that branch
+
 ## 1.4.0+whoop.3 - 2026-12-26
 
 Changes since v1.4.0+whoop.2.
